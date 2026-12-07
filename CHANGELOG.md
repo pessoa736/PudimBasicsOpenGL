@@ -10,6 +10,12 @@ and run `lua scripts/new_release.lua X.Y.Z-1` (see the script for the steps).
 
 ## [Unreleased]
 
+### Fixed
+
+- Build on macOS (`src/util/fs.c` used `st_mtimespec`, hidden in strict POSIX mode).
+- Windows build instructions and CI use MSYS2 UCRT64 (MSYS2 dropped the MINGW64
+  GLFW package); the makefile takes the Lua paths from `MINGW_PREFIX`.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added

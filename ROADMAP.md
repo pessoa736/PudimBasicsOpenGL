@@ -58,9 +58,8 @@
 - [x] **`shader:use()` ignorado:** enquanto ativo, o shader do usuário substitui o interno de primitivas e texturas. As uniforms `projection`, `pointSize` e `textureSampler` são preenchidas se o shader as declarar. `use`/`unuse` desenham o que estava pendente antes de trocar. O `shader_demo.lua` foi corrigido. Coberto por `tests/test_shader_custom.lua`.
 - [x] **`.src.rock` versionados:** removidos do repositório (~12 MB). Continuam no histórico e no LuaRocks; os próximos vão anexados ao release do GitHub.
 - [x] **Publicar:** um release só, `1.2.0-1` (tag `v1.2.0-1`), juntando as seções `[1.1.0]` e `[Unreleased]` do CHANGELOG. Falta configurar o secret `LUAROCKS_API_KEY`; sem ele, o upload ao LuaRocks é pulado.
-- [ ] **Conferir o CI após o primeiro push:**
-  - Windows (MSYS2), macOS (`continue-on-error`), Linux com Lua compilado do fonte e o `release.yml` ainda não rodaram de verdade.
-  - Se o macOS passar, remover o `continue-on-error`.
+- [x] **Conferir o CI após o primeiro push:** o `release.yml` criou o release `v1.2.0-1` com a rockspec e o `.src.rock`. O CI quebrou no Windows (o MSYS2 não tem mais `mingw-w64-x86_64-glfw`; o job foi para UCRT64) e no macOS (`st_mtimespec` escondido por `_POSIX_C_SOURCE` em `src/util/fs.c`). Depois das correções, todos os jobs passam.
+- [ ] **macOS:** o job passa, mas roda só os testes sem janela. Decidir se tira o `continue-on-error` e testar numa máquina real.
 
 ## Fase 3 — Recursos para jogos (`1.2.0`) ✅
 
@@ -111,5 +110,5 @@
 
 ## Próximos passos recomendados
 
-1. Configurar o secret `LUAROCKS_API_KEY` (ou enviar a rock à mão) e conferir o CI e o release `v1.2.0-1`.
+1. Configurar o secret `LUAROCKS_API_KEY` (ou enviar a rock à mão). A rock `1.2.0-1` não compila no macOS; a correção sai no próximo release.
 2. Fase 5: gerar `library/PudimBasicsGl.lua` a partir de uma fonte única. A API cresceu bastante nas Fases 3–4 e a manutenção manual fica cada vez mais propensa a erro.
