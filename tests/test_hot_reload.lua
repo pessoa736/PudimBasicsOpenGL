@@ -117,7 +117,9 @@ local function rmtree(p)
     if k == "directory" then
         for _, name in ipairs(S.list_dir(p)) do rmtree(p .. "/" .. name) end
     end
-    os.remove(p)
+    if not os.remove(p) and k == "directory" and package.config:sub(1, 1) == "\\" then
+        os.execute('rmdir "' .. p:gsub("/", "\\") .. '"')  -- os.remove can't delete directories on Windows
+    end
 end
 rmtree(root)
 T.check("cleanup", not S.exists(root))

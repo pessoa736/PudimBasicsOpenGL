@@ -14,12 +14,13 @@ local files = pb.studio.list_dir(".")
 check("list_dir returns table", type(files) == "table")
 check("list_dir has entries", #files > 0)
 
--- should find PudimBasicsGl.so
+-- should find the built module (PudimBasicsGl.so, or .dll on Windows)
+local MODULE = package.config:sub(1, 1) == "\\" and "PudimBasicsGl.dll" or "PudimBasicsGl.so"
 local found_so = false
 for _, f in ipairs(files or {}) do
-    if f == "PudimBasicsGl.so" then found_so = true end
+    if f == MODULE then found_so = true end
 end
-check("list_dir finds .so", found_so)
+check("list_dir finds the module", found_so)
 
 -- list_dir on non-existent should return nil
 local bad, err = pb.studio.list_dir("/non_existent_path_12345")
@@ -27,7 +28,7 @@ check("list_dir bad path returns nil", bad == nil)
 check("list_dir bad path has error", type(err) == "string")
 
 -- get_file_modified_time
-local mtime = pb.studio.get_file_modified_time("PudimBasicsGl.so")
+local mtime = pb.studio.get_file_modified_time(MODULE)
 check("mtime returns number", type(mtime) == "number")
 check("mtime > 0", mtime > 0)
 
