@@ -5,6 +5,44 @@ Uma biblioteca 2D mínima para Lua usando OpenGL. O PudimBasicsGl foca no essenc
 > [!WARNING]
 > Este projeto está em estado *experimental*. APIs e funcionalidades podem mudar sem aviso — use com cautela.
 
+## Sumário
+
+- [Recursos](#recursos)
+- [Compilação](#compilação)
+- [Suporte LSP](#suporte-lsp)
+- [Instalação via LuaRocks](#instalação-via-luarocks)
+- [Logs](#logs)
+- [Uso](#uso)
+  - [Exemplo de Input](#exemplo-de-input)
+  - [Exemplo de Áudio](#exemplo-de-áudio)
+  - [Exemplo de Texto](#exemplo-de-texto)
+- [Referência de API](#referência-de-api)
+  - [pb.window](#pbwindow)
+  - [pb.renderer](#pbrenderer)
+  - [pb.texture](#pbtexture)
+  - [pb.input](#pbinput)
+  - [pb.audio](#pbaudio)
+  - [pb.text](#pbtext)
+  - [pb.shader](#pbshader)
+  - [pb.studio](#pbstudio)
+  - [pb.ui](#pbui)
+  - [pb.time](#pbtime)
+  - [pb.camera](#pbcamera)
+  - [Formato de Cores](#formato-de-cores)
+  - [Exemplo de Shader](#exemplo-de-shader)
+- [Dependências](#dependências)
+- [Compilando](#compilando)
+  - [Linux](#linux)
+  - [macOS (experimental)](#macos-experimental)
+  - [Windows (MSYS2/MinGW)](#windows-msys2mingw)
+- [Testes](#testes)
+- [Scripts de Exemplo](#scripts-de-exemplo)
+- [Ferramenta de linha de comando (pbgl)](#ferramenta-de-linha-de-comando-pbgl)
+- [Troubleshooting](#troubleshooting)
+- [Publicando uma versão](#publicando-uma-versão)
+- [Créditos](#créditos)
+- [Licença](#licença)
+
 ## Recursos
 
 - **Janela**: Criação e gerenciamento de janelas OpenGL com VSync, fullscreen e suporte a redimensionamento
@@ -615,7 +653,7 @@ Certifique-se de que `~/.luarocks/bin` está no seu PATH para poder chamar `pbgl
 export PATH="$HOME/.luarocks/bin:$PATH"
 ```
 
-## Troubleshooting ⚠️
+## Troubleshooting
 
 - Teste rápido: rode `./run_tests.sh preload`. O teste `tests/test_preload.lua` tenta criar uma janela 1x1 sem precisar de `LD_PRELOAD`. Em ambientes sem display o script tenta usar `Xvfb` automaticamente.
 - Se o teste falhar, execute manualmente para coletar informações:

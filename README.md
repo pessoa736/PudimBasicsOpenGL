@@ -7,6 +7,45 @@ A minimal 2D graphics library for Lua using OpenGL. PudimBasicsGl focuses on the
 
 [Versão em Português (PT-BR)](README.pt-br.md)
 
+## Contents
+
+- [Features](#features)
+- [Building](#building)
+- [LSP Support](#lsp-support)
+- [Installation via LuaRocks](#installation-via-luarocks)
+- [Logging](#logging)
+- [Usage](#usage)
+  - [Input Example](#input-example)
+  - [Audio Example](#audio-example)
+  - [Text Example](#text-example)
+- [API Reference](#api-reference)
+  - [pb.window](#pbwindow)
+  - [pb.renderer](#pbrenderer)
+  - [pb.texture](#pbtexture)
+  - [pb.input](#pbinput)
+  - [pb.audio](#pbaudio)
+  - [pb.text](#pbtext)
+  - [pb.math](#pbmath)
+  - [pb.studio](#pbstudio)
+  - [pb.ui](#pbui)
+  - [pb.shader](#pbshader)
+  - [pb.time](#pbtime)
+  - [pb.camera](#pbcamera)
+  - [Color Format](#color-format)
+  - [Shader Example](#shader-example)
+- [Examples](#examples)
+- [Dependencies](#dependencies)
+- [Building](#building-1)
+  - [Linux](#linux)
+  - [macOS (experimental)](#macos-experimental)
+  - [Windows (MSYS2/MinGW)](#windows-msys2mingw)
+- [Tests](#tests)
+- [Example Scripts](#example-scripts)
+- [Command-line tool (pbgl)](#command-line-tool-pbgl)
+- [Releasing](#releasing)
+- [Credits](#credits)
+- [License](#license)
+
 ## Features
 
 - **Window**: Create and manage OpenGL windows with VSync, fullscreen, and resize support
