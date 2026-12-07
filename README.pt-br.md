@@ -549,10 +549,10 @@ O suporte a macOS é compilado e testado no CI sem display; relate problemas.
 
 ### Windows (MSYS2/MinGW)
 
-1. Instale o MSYS2 e abra o terminal MinGW64
+1. Instale o MSYS2 e abra o terminal UCRT64
 2. Instale as dependências:
 ```bash
-pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-glfw mingw-w64-x86_64-lua
+pacman -S make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-glfw mingw-w64-ucrt-x86_64-lua
 ```
 3. Compile:
 ```bash

@@ -47,8 +47,10 @@ ifeq ($(DETECTED_OS),Windows)
     # Windows (MinGW/MSYS2): modules link against the Lua DLL
     EXT = .dll
     LDFLAGS = -shared -lglfw3 -lopengl32 -lgdi32 -lm
-    LUA_CFLAGS ?= -I/mingw64/include
-    LUA_LDFLAGS ?= -L/mingw64/lib -llua
+    # MINGW_PREFIX is set by the MSYS2 shell (/ucrt64, /mingw64, ...)
+    MINGW_PREFIX ?= /ucrt64
+    LUA_CFLAGS ?= -I$(MINGW_PREFIX)/include
+    LUA_LDFLAGS ?= -L$(MINGW_PREFIX)/lib -llua
 else ifeq ($(DETECTED_OS),Darwin)
     # macOS (Homebrew): GLFW via pkg-config, unresolved Lua symbols at load time.
     # OpenGL is loaded at runtime by glad, CoreAudio by miniaudio.

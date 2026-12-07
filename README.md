@@ -609,10 +609,10 @@ macOS support is built and tested in CI without a display; please report problem
 
 ### Windows (MSYS2/MinGW)
 
-1. Install MSYS2 and open the MinGW64 terminal
+1. Install MSYS2 and open the UCRT64 terminal
 2. Install dependencies:
 ```bash
-pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-glfw mingw-w64-x86_64-lua
+pacman -S make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-glfw mingw-w64-ucrt-x86_64-lua
 ```
 3. Build:
 ```bash

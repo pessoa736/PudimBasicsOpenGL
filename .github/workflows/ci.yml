@@ -60,7 +60,7 @@ jobs:
   # Windows has no usable OpenGL 3.3 on CI runners: build, load the module and
   # run the tests that need no window.
   windows:
-    name: Windows (MSYS2 / MinGW64)
+    name: Windows (MSYS2 / UCRT64)
     runs-on: windows-latest
     defaults:
       run:
@@ -70,13 +70,13 @@ jobs:
 
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             make
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-glfw
-            mingw-w64-x86_64-lua
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-glfw
+            mingw-w64-ucrt-x86_64-lua
 
       - name: Build module
         run: make
