@@ -42,7 +42,7 @@ static int l_text_load(lua_State* L) {
     Font* font = font_load(filepath, size);
     if (!font) {
         lua_pushnil(L);
-        lua_pushstring(L, "Failed to load font");
+        lua_pushfstring(L, "Failed to load font: %s", filepath);
         return 2;
     }
 

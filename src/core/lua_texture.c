@@ -2,20 +2,12 @@
 #include <lauxlib.h>
 #include <lualib.h>
 #include <stdlib.h>
+#include <string.h>
 #include "../render/texture.h"
 
 #define TEXTURE_METATABLE "PudimBasicsGl.Texture"
 
-// Track if texture renderer has been initialized
-static int texture_renderer_initialized = 0;
-
-// Helper to ensure texture renderer is initialized (lazy init)
-static void ensure_texture_renderer_init(void) {
-    if (!texture_renderer_initialized) {
-        texture_renderer_init();
-        texture_renderer_initialized = 1;
-    }
-}
+#include "../render/gl_context.h"
 
 // Helper to get texture from userdata
 static Texture** check_texture(lua_State* L, int index) {
@@ -29,13 +21,16 @@ static int l_texture_load(lua_State* L) {
     if (lua_istable(L, 1)) arg = 2; // allow pb.texture:load(path)
     const char* filepath = luaL_checkstring(L, arg);
     
-    // Lazy init texture renderer (needs OpenGL context)
-    ensure_texture_renderer_init();
+    if (gl_ctx_current_context() == 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, "No OpenGL context: create a window first");
+        return 2;
+    }
     
     Texture* tex = texture_load(filepath);
     if (!tex) {
         lua_pushnil(L);
-        lua_pushstring(L, "Failed to load texture");
+        lua_pushfstring(L, "Failed to load texture: %s", filepath);
         return 2;
     }
     
@@ -62,16 +57,23 @@ static int l_texture_load_with_colorkey(lua_State* L) {
     int b = (int)luaL_checknumber(L, arg + 3);
     
     // Clamp
-    if (r < 0) r = 0; if (r > 255) r = 255;
-    if (g < 0) g = 0; if (g > 255) g = 255;
-    if (b < 0) b = 0; if (b > 255) b = 255;
+    if (r < 0) r = 0;
+    if (r > 255) r = 255;
+    if (g < 0) g = 0;
+    if (g > 255) g = 255;
+    if (b < 0) b = 0;
+    if (b > 255) b = 255;
     
-    ensure_texture_renderer_init();
+    if (gl_ctx_current_context() == 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, "No OpenGL context: create a window first");
+        return 2;
+    }
     
     Texture* tex = texture_load_with_colorkey(filepath, (unsigned char)r, (unsigned char)g, (unsigned char)b);
     if (!tex) {
         lua_pushnil(L);
-        lua_pushstring(L, "Failed to load texture with colorkey");
+        lua_pushfstring(L, "Failed to load texture with colorkey: %s", filepath);
         return 2;
     }
     
@@ -92,8 +94,16 @@ static int l_texture_create(lua_State* L) {
     int width = (int)luaL_checkinteger(L, arg);
     int height = (int)luaL_checkinteger(L, arg + 1);
     
-    // Lazy init texture renderer (needs OpenGL context)
-    ensure_texture_renderer_init();
+    if (gl_ctx_current_context() == 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, "No OpenGL context: create a window first");
+        return 2;
+    }
+    if (width <= 0 || height <= 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, "Texture size must be positive");
+        return 2;
+    }
     
     unsigned char* data = NULL;
     
@@ -131,6 +141,92 @@ static int l_texture_create(lua_State* L) {
     return 1;
 }
 
+// PudimBasicsGl.texture.create_target(width, height) -> Texture | nil, err
+// An empty (transparent) texture you can draw into with renderer.set_target.
+static int l_texture_create_target(lua_State* L) {
+    int arg = 1;
+    if (lua_istable(L, 1)) arg = 2;
+    int w = (int)luaL_checkinteger(L, arg);
+    int h = (int)luaL_checkinteger(L, arg + 1);
+    if (gl_ctx_current_context() == 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, "No OpenGL context: create a window first");
+        return 2;
+    }
+    if (w <= 0 || h <= 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, "Render target size must be positive");
+        return 2;
+    }
+    Texture* tex = texture_create_target(w, h);
+    if (!tex) {
+        lua_pushnil(L);
+        lua_pushfstring(L, "Failed to create a %dx%d render target", w, h);
+        return 2;
+    }
+    Texture** udata = (Texture**)lua_newuserdata(L, sizeof(Texture*));
+    *udata = tex;
+    luaL_getmetatable(L, TEXTURE_METATABLE);
+    lua_setmetatable(L, -2);
+    return 1;
+}
+
+// texture:is_target() -> boolean
+static int l_texture_is_target(lua_State* L) {
+    Texture** tex = check_texture(L, 1);
+    lua_pushboolean(L, *tex && (*tex)->is_target);
+    return 1;
+}
+
+// texture:set_filter("nearest" | "linear")
+static int l_texture_set_filter(lua_State* L) {
+    Texture** tex = check_texture(L, 1);
+    static const char* const names[] = { "nearest", "linear", NULL };
+    int linear = luaL_checkoption(L, 2, NULL, names);
+    if (*tex) texture_set_filter(*tex, linear);
+    return 0;
+}
+
+// texture:set_wrap("clamp" | "repeat" | "mirror")
+static int l_texture_set_wrap(lua_State* L) {
+    Texture** tex = check_texture(L, 1);
+    static const char* const names[] = { "clamp", "repeat", "mirror", NULL };
+    static const GLenum modes[] = { GL_CLAMP_TO_EDGE, GL_REPEAT, GL_MIRRORED_REPEAT };
+    int opt = luaL_checkoption(L, 2, NULL, names);
+    if (*tex) texture_set_wrap(*tex, modes[opt]);
+    return 0;
+}
+
+static void read_point_list(lua_State* L, int idx, float out[8], const char* what) {
+    luaL_checktype(L, idx, LUA_TTABLE);
+    if (luaL_len(L, idx) != 8) {
+        luaL_error(L, "%s must have 8 numbers {x1,y1, x2,y2, x3,y3, x4,y4}", what);
+    }
+    for (int i = 0; i < 8; i++) {
+        lua_rawgeti(L, idx, i + 1);
+        if (!lua_isnumber(L, -1)) luaL_error(L, "%s[%d] is not a number", what, i + 1);
+        out[i] = (float)lua_tonumber(L, -1);
+        lua_pop(L, 1);
+    }
+}
+
+// texture:draw_quad(points, uvs?, r?, g?, b?, a?)
+// points = {x1,y1, x2,y2, x3,y3, x4,y4} (e.g. top-left, top-right,
+// bottom-right, bottom-left); uvs the same order in 0..1 (default: whole texture)
+static int l_texture_draw_quad(lua_State* L) {
+    Texture** tex = check_texture(L, 1);
+    float xy[8];
+    float uv[8] = { 0, 0, 1, 0, 1, 1, 0, 1 };
+    read_point_list(L, 2, xy, "points");
+    if (!lua_isnoneornil(L, 3)) read_point_list(L, 3, uv, "uvs");
+    float r = (float)luaL_optnumber(L, 4, 1.0);
+    float g = (float)luaL_optnumber(L, 5, 1.0);
+    float b = (float)luaL_optnumber(L, 6, 1.0);
+    float a = (float)luaL_optnumber(L, 7, 1.0);
+    if (*tex) render_texture_quad(*tex, xy, uv, r, g, b, a);
+    return 0;
+}
+
 // texture:destroy()
 static int l_texture_destroy(lua_State* L) {
     Texture** tex = check_texture(L, 1);
@@ -139,6 +235,14 @@ static int l_texture_destroy(lua_State* L) {
         *tex = NULL;
     }
     return 0;
+}
+
+// texture:is_valid() -> boolean
+// False after destroy() or once the window (OpenGL context) it belongs to is gone
+static int l_texture_is_valid(lua_State* L) {
+    Texture** tex = check_texture(L, 1);
+    lua_pushboolean(L, *tex && texture_is_valid(*tex));
+    return 1;
 }
 
 // texture:get_size() -> width, height
@@ -173,10 +277,10 @@ static int l_texture_draw(lua_State* L) {
     Texture** tex = check_texture(L, 1);
     if (!*tex) return 0;
     
-    int x = (int)luaL_checknumber(L, 2);
-    int y = (int)luaL_checknumber(L, 3);
-    int w = (int)luaL_optnumber(L, 4, (*tex)->width);
-    int h = (int)luaL_optnumber(L, 5, (*tex)->height);
+    float x = (float)luaL_checknumber(L, 2);
+    float y = (float)luaL_checknumber(L, 3);
+    float w = (float)luaL_optnumber(L, 4, (*tex)->width);
+    float h = (float)luaL_optnumber(L, 5, (*tex)->height);
     
     render_texture(*tex, x, y, w, h);
     return 0;
@@ -187,10 +291,10 @@ static int l_texture_draw_tinted(lua_State* L) {
     Texture** tex = check_texture(L, 1);
     if (!*tex) return 0;
     
-    int x = (int)luaL_checknumber(L, 2);
-    int y = (int)luaL_checknumber(L, 3);
-    int w = (int)luaL_checknumber(L, 4);
-    int h = (int)luaL_checknumber(L, 5);
+    float x = (float)luaL_checknumber(L, 2);
+    float y = (float)luaL_checknumber(L, 3);
+    float w = (float)luaL_checknumber(L, 4);
+    float h = (float)luaL_checknumber(L, 5);
     float r = (float)luaL_checknumber(L, 6);
     float g = (float)luaL_checknumber(L, 7);
     float b = (float)luaL_checknumber(L, 8);
@@ -205,10 +309,10 @@ static int l_texture_draw_rotated(lua_State* L) {
     Texture** tex = check_texture(L, 1);
     if (!*tex) return 0;
     
-    int x = (int)luaL_checknumber(L, 2);
-    int y = (int)luaL_checknumber(L, 3);
-    int w = (int)luaL_checknumber(L, 4);
-    int h = (int)luaL_checknumber(L, 5);
+    float x = (float)luaL_checknumber(L, 2);
+    float y = (float)luaL_checknumber(L, 3);
+    float w = (float)luaL_checknumber(L, 4);
+    float h = (float)luaL_checknumber(L, 5);
     float angle = (float)luaL_checknumber(L, 6);
     
     render_texture_rotated(*tex, x, y, w, h, angle);
@@ -220,10 +324,10 @@ static int l_texture_draw_ex(lua_State* L) {
     Texture** tex = check_texture(L, 1);
     if (!*tex) return 0;
     
-    int x = (int)luaL_checknumber(L, 2);
-    int y = (int)luaL_checknumber(L, 3);
-    int w = (int)luaL_checknumber(L, 4);
-    int h = (int)luaL_checknumber(L, 5);
+    float x = (float)luaL_checknumber(L, 2);
+    float y = (float)luaL_checknumber(L, 3);
+    float w = (float)luaL_checknumber(L, 4);
+    float h = (float)luaL_checknumber(L, 5);
     float angle = (float)luaL_checknumber(L, 6);
     float ox = (float)luaL_optnumber(L, 7, 0.5);
     float oy = (float)luaL_optnumber(L, 8, 0.5);
@@ -241,14 +345,14 @@ static int l_texture_draw_region(lua_State* L) {
     Texture** tex = check_texture(L, 1);
     if (!*tex) return 0;
     
-    int x = (int)luaL_checknumber(L, 2);
-    int y = (int)luaL_checknumber(L, 3);
-    int w = (int)luaL_checknumber(L, 4);
-    int h = (int)luaL_checknumber(L, 5);
-    int sx = (int)luaL_checknumber(L, 6);
-    int sy = (int)luaL_checknumber(L, 7);
-    int sw = (int)luaL_checknumber(L, 8);
-    int sh = (int)luaL_checknumber(L, 9);
+    float x = (float)luaL_checknumber(L, 2);
+    float y = (float)luaL_checknumber(L, 3);
+    float w = (float)luaL_checknumber(L, 4);
+    float h = (float)luaL_checknumber(L, 5);
+    float sx = (float)luaL_checknumber(L, 6);
+    float sy = (float)luaL_checknumber(L, 7);
+    float sw = (float)luaL_checknumber(L, 8);
+    float sh = (float)luaL_checknumber(L, 9);
     
     render_texture_region(*tex, x, y, w, h, sx, sy, sw, sh);
     return 0;
@@ -259,14 +363,14 @@ static int l_texture_draw_region_ex(lua_State* L) {
     Texture** tex = check_texture(L, 1);
     if (!*tex) return 0;
     
-    int x = (int)luaL_checknumber(L, 2);
-    int y = (int)luaL_checknumber(L, 3);
-    int w = (int)luaL_checknumber(L, 4);
-    int h = (int)luaL_checknumber(L, 5);
-    int sx = (int)luaL_checknumber(L, 6);
-    int sy = (int)luaL_checknumber(L, 7);
-    int sw = (int)luaL_checknumber(L, 8);
-    int sh = (int)luaL_checknumber(L, 9);
+    float x = (float)luaL_checknumber(L, 2);
+    float y = (float)luaL_checknumber(L, 3);
+    float w = (float)luaL_checknumber(L, 4);
+    float h = (float)luaL_checknumber(L, 5);
+    float sx = (float)luaL_checknumber(L, 6);
+    float sy = (float)luaL_checknumber(L, 7);
+    float sw = (float)luaL_checknumber(L, 8);
+    float sh = (float)luaL_checknumber(L, 9);
     float angle = (float)luaL_optnumber(L, 10, 0.0);
     float ox = (float)luaL_optnumber(L, 11, 0.5);
     float oy = (float)luaL_optnumber(L, 12, 0.5);
@@ -299,6 +403,11 @@ static int l_texture_gc(lua_State* L) {
 // Metatable methods
 static const luaL_Reg texture_methods[] = {
     {"destroy", l_texture_destroy},
+    {"is_valid", l_texture_is_valid},
+    {"is_target", l_texture_is_target},
+    {"set_filter", l_texture_set_filter},
+    {"set_wrap", l_texture_set_wrap},
+    {"draw_quad", l_texture_draw_quad},
     {"get_size", l_texture_get_size},
     {"get_width", l_texture_get_width},
     {"get_height", l_texture_get_height},
@@ -316,6 +425,7 @@ static const luaL_Reg texture_functions[] = {
     {"load", l_texture_load},
     {"load_with_colorkey", l_texture_load_with_colorkey},
     {"create", l_texture_create},
+    {"create_target", l_texture_create_target},
     {"flush", l_texture_flush},
     {NULL, NULL}
 };
@@ -343,6 +453,5 @@ void lua_register_texture_api(lua_State* L) {
     lua_setfield(L, -2, "texture");
     lua_pop(L, 1);
     
-    // NOTE: texture_renderer_init() will be called lazily on first texture load/create
-    // because OpenGL context may not exist yet at library load time
+    // NOTE: the texture renderer's GL objects are created lazily per context
 }

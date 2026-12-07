@@ -1,8 +1,45 @@
+#define _POSIX_C_SOURCE 200809L
 #include <lua.h>
 #include <lauxlib.h>
 #include <lualib.h>
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <time.h>
+#include <errno.h>
+#endif
+
+// Monotonic clock in seconds. Independent of GLFW, so the time module works
+// before any window exists (now_seconds() returns 0 until GLFW is initialized).
+static double now_seconds(void) {
+#ifdef _WIN32
+    static LARGE_INTEGER freq = {0};
+    LARGE_INTEGER counter;
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&counter);
+    return (double)counter.QuadPart / (double)freq.QuadPart;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+#endif
+}
+
+static void sleep_seconds(double seconds) {
+    if (seconds <= 0) return;
+#ifdef _WIN32
+    Sleep((DWORD)(seconds * 1000.0 + 0.5));
+#else
+    struct timespec req;
+    req.tv_sec = (time_t)seconds;
+    req.tv_nsec = (long)((seconds - (double)req.tv_sec) * 1e9);
+    while (nanosleep(&req, &req) == -1 && errno == EINTR) {
+        // resume after signals
+    }
+#endif
+}
 
 static double g_time_start = 0;
 static double g_delta_time = 0;
@@ -12,7 +49,7 @@ static int g_time_initialized = 0;
 // Auto-initialize on first use
 static void ensure_time_init(void) {
     if (!g_time_initialized) {
-        g_time_start = glfwGetTime();
+        g_time_start = now_seconds();
         g_last_frame_time = g_time_start;
         g_time_initialized = 1;
     }
@@ -22,7 +59,7 @@ static void ensure_time_init(void) {
 // Accept optional self when called as pb.time:get()
 static int l_time_get(lua_State* L) {
     ensure_time_init();
-    lua_pushnumber(L, glfwGetTime() - g_time_start);
+    lua_pushnumber(L, now_seconds() - g_time_start);
     return 1;
 }
 
@@ -38,7 +75,7 @@ static int l_time_delta(lua_State* L) {
 static int l_time_update(lua_State* L) {
     (void)L;
     ensure_time_init();
-    double current = glfwGetTime();
+    double current = now_seconds();
     g_delta_time = current - g_last_frame_time;
     g_last_frame_time = current;
     return 0;
@@ -61,10 +98,7 @@ static int l_time_sleep(lua_State* L) {
     int arg = 1;
     if (lua_istable(L, 1)) arg = 2; // pb.time:sleep(seconds)
     double seconds = luaL_checknumber(L, arg);
-    double start = glfwGetTime();
-    while (glfwGetTime() - start < seconds) {
-        // Busy wait (for small delays)
-    }
+    sleep_seconds(seconds);
     return 0;
 }
 

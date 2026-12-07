@@ -1,26 +1,21 @@
+-- Development rockspec: builds the current checkout.
+--   luarocks make rockspecs/pudimbasicsgl-scm-1.rockspec
+-- Copy it as the base for the next release rockspec (set version/source/tag).
 rockspec_format = "3.0"
 
 package = "PudimBasicsGl"
-version = "1.0.0-17"
+version = "scm-1"
 
 source = {
-    url = "https://github.com/pessoa736/PudimBasicsOpenGL/archive/refs/tags/v1.0.0-17.tar.gz",
-    tag = "v1.0.0-17",
-    dir = "PudimBasicsOpenGL-1.0.0-17"
+    url = "git+https://github.com/pessoa736/PudimBasicsOpenGL.git",
+    branch = "master",
 }
 
 description = {
     summary = "PudimBasicsGl - Pudim Basics OpenGL",
     detailed = [[
         A minimal 2D graphics library for Lua using OpenGL.
-
-        Changes in 1.0.0-17:
-        - feat: add automatic batch flushing system (removes need for manual pb.renderer.flush calls)
-        - feat: add UI module (immediate mode GUI with buttons, sliders, panels, labels)
-        - feat: add math module for vectors and utilities (lerp, clamp, constants)
-        - feat: add studio module for file operations (list directories, file copies)
-        - feat: texture loading with colorkey (chroma key) support
-        - fix: robust testing suite with 260+ tests and comprehensive markdown documentation
+        Development version built from the master branch.
     ]],
     homepage = "https://github.com/pessoa736/PudimBasicsOpenGL",
     license = "MIT",
@@ -31,14 +26,12 @@ dependencies = {
     "lua >= 5.4"
 }
 
+-- OpenGL itself is loaded at runtime by glad, so only GLFW is required at
+-- build time.
 external_dependencies = {
     GLFW = {
         header = "GLFW/glfw3.h",
         library = "glfw"
-    },
-    GL = {
-        header = "GL/gl.h",
-        library = "GL"
     },
     platforms = {
         windows = {
@@ -46,9 +39,6 @@ external_dependencies = {
                 header = "GLFW/glfw3.h",
                 library = "glfw3"
             },
-            GL = {
-                library = "opengl32"
-            }
         }
     }
 }
@@ -60,12 +50,16 @@ build = {
             sources = {
                 "src/main.c",
                 "src/platform/window.c",
+                "src/platform/input.c",
                 "src/render/renderer.c",
                 "src/render/texture.c",
                 "src/render/text.c",
                 "src/render/camera.c",
                 "src/render/shader.c",
                 "src/render/ui.c",
+                "src/render/gl_context.c",
+                "src/util/log.c",
+                "src/util/fs.c",
                 "src/audio/audio.c",
                 "src/core/lua_window.c",
                 "src/core/lua_renderer.c",
@@ -89,12 +83,11 @@ build = {
             },
             libdirs = {
                 "$(GLFW_LIBDIR)",
-                "$(GL_LIBDIR)",
             },
             libraries = { "glfw", "GL", "m", "dl", "pthread" },
         }
     },
-    copy_directories = { "examples", "library", "scripts" },
+    copy_directories = { "examples", "library", "docs" },
     install = {
         bin = {
             ["pbgl"] = "bin/pbgl"
@@ -105,6 +98,13 @@ build = {
             modules = {
                 PudimBasicsGl = {
                     libraries = { "glfw3", "opengl32", "gdi32", "m" },
+                }
+            }
+        },
+        macosx = {
+            modules = {
+                PudimBasicsGl = {
+                    libraries = { "glfw", "m" },
                 }
             }
         }

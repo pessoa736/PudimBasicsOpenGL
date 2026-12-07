@@ -16,11 +16,11 @@ static Window* check_window(lua_State* L, int idx) {
     return *wp;
 }
 
-// Store active window for input module
-static Window* g_active_window = NULL;
+static void clear_callbacks(lua_State* L, Window* window);
 
+// The window that input/UI queries and drawing target (the current context)
 Window* pudim_get_active_window(void) {
-    return g_active_window;
+    return window_get_current();
 }
 
 // pudim.window.create(width, height, title) -> window userdata
@@ -35,9 +35,6 @@ static int l_window_create(lua_State* L) {
         lua_pushstring(L, "Failed to create window");
         return 2;
     }
-    
-    // Store as active window for input
-    g_active_window = window;
     
     // Create userdata to hold the window pointer
     Window** wp = (Window**)lua_newuserdata(L, sizeof(Window*));
@@ -54,9 +51,7 @@ static int l_window_create(lua_State* L) {
 static int l_window_destroy(lua_State* L) {
     Window** wp = (Window**)luaL_checkudata(L, 1, WINDOW_METATABLE);
     if (*wp) {
-        if (g_active_window == *wp) {
-            g_active_window = NULL;
-        }
+        clear_callbacks(L, *wp);
         window_destroy(*wp);
         *wp = NULL;
     }
@@ -75,13 +70,134 @@ static int l_window_should_close(lua_State* L) {
     return 1;
 }
 
+// ── Lua event callbacks ─────────────────────────────────────────────────
+// registry[CALLBACKS_KEY][lightuserdata Window*] = { resize = fn, focus = fn }
+
+#define CALLBACKS_KEY "PudimBasicsGl.window_callbacks"
+
+static void push_callbacks_table(lua_State* L) {
+    if (lua_getfield(L, LUA_REGISTRYINDEX, CALLBACKS_KEY) != LUA_TTABLE) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, LUA_REGISTRYINDEX, CALLBACKS_KEY);
+    }
+}
+
+// Pushes registry[...][window][name] (a function) or returns 0 and pushes nothing
+static int push_callback(lua_State* L, Window* window, const char* name) {
+    push_callbacks_table(L);
+    if (lua_rawgetp(L, -1, window) != LUA_TTABLE) {
+        lua_pop(L, 2);
+        return 0;
+    }
+    if (lua_getfield(L, -1, name) != LUA_TFUNCTION) {
+        lua_pop(L, 3);
+        return 0;
+    }
+    lua_remove(L, -2);
+    lua_remove(L, -2);
+    return 1;
+}
+
+static void set_callback(lua_State* L, Window* window, const char* name, int fn_idx) {
+    push_callbacks_table(L);
+    if (lua_rawgetp(L, -1, window) != LUA_TTABLE) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_rawsetp(L, -3, window);
+    }
+    lua_pushvalue(L, fn_idx);
+    lua_setfield(L, -2, name);
+    lua_pop(L, 2);
+}
+
+static void clear_callbacks(lua_State* L, Window* window) {
+    push_callbacks_table(L);
+    lua_pushnil(L);
+    lua_rawsetp(L, -2, window);
+    lua_pop(L, 1);
+}
+
+// Calls the Lua callbacks for events delivered by the last poll. Callbacks
+// may create or destroy windows, so the list is rescanned after each call.
+static void dispatch_window_events(lua_State* L) {
+    int again = 1;
+    while (again) {
+        again = 0;
+        for (Window* w = window_list(); w; w = w->next) {
+            if (w->pending_resize) {
+                w->pending_resize = 0;
+                if (push_callback(L, w, "resize")) {
+                    lua_pushinteger(L, w->width);
+                    lua_pushinteger(L, w->height);
+                    lua_call(L, 2, 0);
+                    again = 1;
+                    break;
+                }
+            }
+            if (w->pending_focus) {
+                w->pending_focus = 0;
+                if (push_callback(L, w, "focus")) {
+                    lua_pushboolean(L, w->focused);
+                    lua_call(L, 1, 0);
+                    again = 1;
+                    break;
+                }
+            }
+        }
+    }
+}
+
 // pudim.window.poll_events()
+// Starts a new input frame, processes OS events and then calls the
+// on_resize / on_focus callbacks of the windows that got those events.
 static int l_window_poll_events(lua_State* L) {
-    (void)L;
-    if (g_active_window) {
-        window_poll_events(g_active_window);
+    if (window_count() > 0) {
+        window_poll_events(window_get_current());
+        dispatch_window_events(L);
     }
     return 0;
+}
+
+static void opt_function(lua_State* L, int idx) {
+    if (!lua_isnoneornil(L, idx)) luaL_checktype(L, idx, LUA_TFUNCTION);
+}
+
+// pudim.window.on_resize(window, fn(width, height) | nil)
+// fn gets the new framebuffer size in pixels, from window.poll_events().
+static int l_window_on_resize(lua_State* L) {
+    Window* window = check_window(L, 1);
+    opt_function(L, 2);
+    lua_settop(L, 2);
+    set_callback(L, window, "resize", 2);
+    return 0;
+}
+
+// pudim.window.on_focus(window, fn(focused) | nil)
+static int l_window_on_focus(lua_State* L) {
+    Window* window = check_window(L, 1);
+    opt_function(L, 2);
+    lua_settop(L, 2);
+    set_callback(L, window, "focus", 2);
+    return 0;
+}
+
+// pudim.window.make_current(window)
+// Makes the window's OpenGL context current: subsequent drawing, input and UI
+// calls target this window.
+static int l_window_make_current(lua_State* L) {
+    Window* window = check_window(L, 1);
+    window_make_current(window);
+    return 0;
+}
+
+// pudim.window.is_current(window) -> boolean
+static int l_window_is_current(lua_State* L) {
+    Window* window = check_window(L, 1);
+    lua_pushboolean(L, window == window_get_current());
+    return 1;
 }
 
 // pudim.window.swap_buffers(window)
@@ -96,6 +212,18 @@ static int l_window_get_size(lua_State* L) {
     Window* window = check_window(L, 1);
     int w, h;
     window_get_size(window, &w, &h);
+    lua_pushinteger(L, w);
+    lua_pushinteger(L, h);
+    return 2;
+}
+
+// pudim.window.get_framebuffer_size(window) -> width, height
+// Size in pixels of the drawable area. Differs from get_size on HiDPI screens;
+// use it for renderer.begin / read_pixel when exact pixels matter.
+static int l_window_get_framebuffer_size(lua_State* L) {
+    Window* window = check_window(L, 1);
+    int w = 0, h = 0;
+    glfwGetFramebufferSize(window->handle, &w, &h);
     lua_pushinteger(L, w);
     lua_pushinteger(L, h);
     return 2;
@@ -238,8 +366,13 @@ static const luaL_Reg window_funcs[] = {
     {"destroy", l_window_destroy},
     {"should_close", l_window_should_close},
     {"poll_events", l_window_poll_events},
+    {"on_resize", l_window_on_resize},
+    {"on_focus", l_window_on_focus},
     {"swap_buffers", l_window_swap_buffers},
+    {"make_current", l_window_make_current},
+    {"is_current", l_window_is_current},
     {"get_size", l_window_get_size},
+    {"get_framebuffer_size", l_window_get_framebuffer_size},
     {"set_size", l_window_set_size},
     {"set_title", l_window_set_title},
     {"close", l_window_close},

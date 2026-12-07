@@ -1,11 +1,17 @@
-
 # PudimBasicsGl - Pudim OpenGL Basics
 # Compiles as a shared library (.so/.dll) that can be loaded with require("PudimBasicsGl")
 # Compatible with Lua 5.4 and 5.5
-# Supports Linux and Windows (MinGW/MSYS2)
+# Supports Linux, macOS and Windows (MinGW/MSYS2)
+#
+# Useful overrides:
+#   make LUA_VERSION=5.4                      pick the Lua headers found by pkg-config
+#   make LUA_CFLAGS=-I/path/to/lua/include    use a specific Lua installation
+#   make test LUA=lua5.4                      interpreter used to run the tests
+#   make EXTRA_CFLAGS=-Werror                 extra compiler flags
 
 CC = gcc
-CFLAGS = -Wall -Wextra -std=c17 -g -fPIC -O2
+CFLAGS = -Wall -Wextra -std=c17 -g -fPIC -O2 $(EXTRA_CFLAGS)
+LUA ?= lua
 
 # Detect operating system
 ifeq ($(OS),Windows_NT)
@@ -14,25 +20,8 @@ else
     DETECTED_OS := $(shell uname -s)
 endif
 
-# Platform-specific settings
-ifeq ($(DETECTED_OS),Windows)
-    # Windows (MinGW/MSYS2)
-    EXT = .dll
-    LDFLAGS = -shared -lglfw3 -lopengl32 -lgdi32 -lm
-    RM = del /Q
-    MKDIR = mkdir
-    # Windows Lua paths (MSYS2/MinGW)
-    LUA_CFLAGS ?= -I/mingw64/include
-    LUA_LDFLAGS ?= -L/mingw64/lib -llua
-else
-    # Linux/Unix
-    EXT = .so
-    LDFLAGS = -shared -lglfw -lGL -lm -ldl -lpthread
-    RM = rm -rf
-    MKDIR = mkdir -p
-    
-    # Lua configuration - auto-detect version (prefer 5.5, fallback to 5.4)
-    # Override with: make LUA_VERSION=5.4
+# Lua headers via pkg-config (Linux/macOS) - prefer 5.5, fall back to 5.4
+ifneq ($(DETECTED_OS),Windows)
     LUA_VERSION ?= $(shell pkg-config --exists lua5.5 2>/dev/null && echo "5.5" || \
                            (pkg-config --exists lua54 2>/dev/null && echo "54") || \
                            (pkg-config --exists lua5.4 2>/dev/null && echo "5.4") || \
@@ -43,17 +32,41 @@ else
                       (pkg-config --exists lua 2>/dev/null && echo "lua") || echo "")
 
     ifneq ($(LUA_PKG),)
-        LUA_CFLAGS = $(shell pkg-config --cflags $(LUA_PKG))
-        LUA_LDFLAGS = $(shell pkg-config --libs $(LUA_PKG))
+        LUA_CFLAGS ?= $(shell pkg-config --cflags $(LUA_PKG))
     else
-        # Fallback to common paths
-        LUA_CFLAGS = -I/usr/local/include -I/usr/include/lua5.4
-        LUA_LDFLAGS = -L/usr/local/lib -llua
+        LUA_CFLAGS ?= -I/usr/local/include -I/usr/include/lua5.4
     endif
+
+    # A Lua C module must NOT link liblua on Linux/macOS: the symbols come from
+    # the host interpreter. Linking it would load a second copy of the VM.
+    LUA_LDFLAGS ?=
+endif
+
+# Platform-specific settings
+ifeq ($(DETECTED_OS),Windows)
+    # Windows (MinGW/MSYS2): modules link against the Lua DLL
+    EXT = .dll
+    LDFLAGS = -shared -lglfw3 -lopengl32 -lgdi32 -lm
+    LUA_CFLAGS ?= -I/mingw64/include
+    LUA_LDFLAGS ?= -L/mingw64/lib -llua
+else ifeq ($(DETECTED_OS),Darwin)
+    # macOS (Homebrew): GLFW via pkg-config, unresolved Lua symbols at load time.
+    # OpenGL is loaded at runtime by glad, CoreAudio by miniaudio.
+    EXT = .so
+    BREW_PREFIX := $(shell brew --prefix 2>/dev/null || echo /usr/local)
+    GLFW_CFLAGS := $(shell pkg-config --cflags glfw3 2>/dev/null || echo -I$(BREW_PREFIX)/include)
+    GLFW_LIBS := $(shell pkg-config --libs glfw3 2>/dev/null || echo -L$(BREW_PREFIX)/lib -lglfw)
+    LDFLAGS = -bundle -undefined dynamic_lookup $(GLFW_LIBS) -lm
+    PLATFORM_CFLAGS = $(GLFW_CFLAGS)
+else
+    # Linux/Unix
+    EXT = .so
+    LDFLAGS = -shared -lglfw -lGL -lm -ldl -lpthread
 endif
 
 SRC = src/main.c \
       src/platform/window.c \
+      src/platform/input.c \
       src/render/renderer.c \
       src/render/texture.c \
       src/render/camera.c \
@@ -73,16 +86,21 @@ SRC = src/main.c \
       src/render/text.c \
       src/render/ui.c \
       src/render/shader.c \
+      src/render/gl_context.c \
+      src/util/log.c \
+      src/util/fs.c \
       external/glad/src/glad.c
 
-INCLUDES = -Iexternal/glad/include -Iexternal -Isrc $(LUA_CFLAGS)
+HEADERS = $(wildcard src/*/*.h)
+
+INCLUDES = -Iexternal/glad/include -Iexternal -Isrc $(LUA_CFLAGS) $(PLATFORM_CFLAGS)
 
 # Output library name (platform-dependent extension)
 TARGET = PudimBasicsGl$(EXT)
 
 all: $(TARGET)
 
-$(TARGET): $(SRC)
+$(TARGET): $(SRC) $(HEADERS)
 	$(CC) $(CFLAGS) $(INCLUDES) $(SRC) $(LDFLAGS) $(LUA_LDFLAGS) -o $(TARGET)
 ifeq ($(DETECTED_OS),Windows)
 	@echo Built $(TARGET) - use with: lua -e "package.cpath='.\\?.dll;'..package.cpath" your_script.lua
@@ -90,25 +108,29 @@ else
 	@echo "Built $(TARGET) - use with: lua -e \"package.cpath='./?.so;'..package.cpath\" your_script.lua"
 endif
 
-clean: 
-	$(RM) PudimBasicsGl.so PudimBasicsGl.dll 2>/dev/null || true
+# Run the test suite (tests/test_*.lua). Needs a display for the window tests;
+# set PB_TEST_NO_WINDOW=1 to run only the headless ones, or use ./run_tests.sh,
+# which starts Xvfb when no display is available.
+test: all
+	$(LUA) tests/run.lua
 
-# Install to Lua's cpath (Linux only)
 ifeq ($(DETECTED_OS),Windows)
+clean:
+	-del /Q PudimBasicsGl.dll 2>nul
+
 install:
 	@echo "Manual installation required on Windows. Copy $(TARGET) to your Lua cpath."
 else
+clean:
+	rm -f PudimBasicsGl.so PudimBasicsGl.dll
+
+# Install to Lua's cpath
 # Normalizes version number (5.4 or 54 -> 5.4, 5.5 -> 5.5)
 INSTALL_VERSION = $(shell echo "$(LUA_VERSION)" | sed 's/^\([0-9]\)\([0-9]\)$$/\1.\2/')
 install: $(TARGET)
 	@echo "Installing to /usr/local/lib/lua/$(INSTALL_VERSION)/"
 	sudo mkdir -p /usr/local/lib/lua/$(INSTALL_VERSION)
 	sudo cp $(TARGET) /usr/local/lib/lua/$(INSTALL_VERSION)/
-
-.PHONY: test
-test: all
-	@echo "Running preload test script"
-	@bash scripts/test_preload.sh
 endif
 
-.PHONY: all clean install
+.PHONY: all clean install test

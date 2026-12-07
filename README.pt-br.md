@@ -8,14 +8,16 @@ Uma biblioteca 2D mínima para Lua usando OpenGL. O PudimBasicsGl foca no essenc
 ## Recursos
 
 - **Janela**: Criação e gerenciamento de janelas OpenGL com VSync, fullscreen e suporte a redimensionamento
-- **Renderer**: Desenho de primitivas 2D (pontos, linhas, retângulos, círculos, triângulos)
+- **Renderer**: Desenho de primitivas 2D (pontos, linhas, retângulos, retângulos arredondados, círculos, arcos, triângulos, polígonos, gradientes), blend modes e render targets (desenhar numa textura)
 - **Texturas**: Carregamento de imagens (PNG, JPG, BMP, etc.) e renderização com rotação, tint e suporte a sprites
-- **Input**: Entrada de teclado e mouse (estado de teclas, posição do mouse, controle de cursor)
-- **Áudio**: Carregamento e reprodução de áudio (WAV, MP3, FLAC) com volume, pitch e looping via [miniaudio](https://github.com/mackron/miniaudio)
-- **Texto**: Carregamento de fontes TrueType (.ttf) e renderização de texto com tamanho, cor e medição personalizáveis via [stb_truetype](https://github.com/nothings/stb)
+- **Input**: Teclado, mouse e gamepads: teclas seguradas, "acabou de apertar/soltar" por frame, scroll, texto digitado em UTF-8 e input simulado para testes
+- **Áudio**: Carregamento e reprodução de áudio (WAV, MP3, FLAC) com volume, pitch, pan, looping, seek, streaming para músicas longas e grupos de volume via [miniaudio](https://github.com/mackron/miniaudio)
+- **Texto**: Carregamento de fontes TrueType (.ttf) e renderização de texto UTF-8 (com acentos: "ação", "pão", "você") com tamanho, cor e medição personalizáveis via [stb_truetype](https://github.com/nothings/stb)
 - **Tempo**: Delta time, FPS e utilitários de tempo
 - **Câmera**: Controles de câmera 2D (posição, zoom, rotação, look_at e conversão tela/mundo)
-- **Shader**: Shaders GLSL customizados — compile de strings ou carregue de arquivos, defina uniforms (int, float, vec2-4, mat4)
+- **Shader**: Shaders GLSL customizados — compile de strings ou carregue de arquivos, defina uniforms (int, float, vec2-4, mat4), recarregue ao salvar
+- **Studio**: Utilitários de arquivo (listar, criar pastas, copiar) e observação de arquivos para hot-reload
+- **UI**: GUI imediata (painéis, labels, botões, sliders, checkboxes, campos de texto) com layout automático, foco por teclado e temas
 
 ## Compilação
 
@@ -48,13 +50,24 @@ Ou copie `library/PudimBasicsGl.lua` para a pasta de addons global do `lua-langu
 luarocks install pudimbasicsgl
 ```
 
-Ou compile a partir do rockspec local:
+Ou compile o checkout atual com o rockspec de desenvolvimento:
 
 ```bash
-luarocks make pudimbasicsgl-1.0.0-15.rockspec
+luarocks make rockspecs/pudimbasicsgl-scm-1.rockspec
 ```
 
 O rockspec usa o build type `builtin` — o LuaRocks compila todos os `.c` diretamente em `.so` (Linux) ou `.dll` (Windows), sem precisar do makefile. O comando `make` só é necessário para desenvolvimento local.
+
+## Logs
+
+A biblioteca nunca escreve no stdout. Avisos e erros vão para o stderr; mais detalhes sob demanda:
+
+```lua
+pb.set_log_level("info")   -- "none" | "error" | "warn" (padrão) | "info" | "debug"
+print(pb.get_log_level())
+```
+
+Ou use a variável de ambiente `PB_LOG_LEVEL`, por exemplo `PB_LOG_LEVEL=info lua jogo.lua` (mostra a versão do OpenGL e os assets carregados).
 
 ## Uso
 
@@ -170,13 +183,18 @@ font:destroy()
 
 | Função | Descrição |
 |--------|-----------|
-| `create(width, height, title)` | Cria uma janela, retorna handle da janela |
-| `destroy(window)` | Destroi a janela e libera recursos |
+| `create(width, height, title)` | Cria uma janela (que vira a atual), retorna handle da janela |
+| `destroy(window)` | Destroi a janela e libera recursos (dá para criar outra depois) |
 | `should_close(window)` | Verifica se a janela deve fechar |
 | `close(window)` | Sinaliza que a janela deve fechar |
 | `swap_buffers(window)` | Apresenta o frame renderizado |
-| `poll_events()` | Processa os eventos da janela |
+| `poll_events()` | Processa os eventos da janela e inicia um novo frame de input (chame uma vez por frame) |
 | `get_size(window)` | Retorna as dimensões da janela |
+| `get_framebuffer_size(window)` | Retorna o tamanho desenhável em pixels (maior que `get_size` em telas HiDPI) |
+| `make_current(window)` | Faz desenho, input e UI apontarem para esta janela (várias janelas) |
+| `is_current(window)` | Verifica se esta janela é a atual |
+| `on_resize(window, fn)` | Chama `fn(largura, altura)` (pixels do framebuffer) após redimensionar; `nil` remove |
+| `on_focus(window, fn)` | Chama `fn(focada)` quando a janela ganha/perde o foco |
 | `set_size(window, w, h)` | Define as dimensões da janela |
 | `set_title(window, title)` | Altera o título da janela |
 | `get_handle(window)` | Retorna o handle nativo do GLFW |
@@ -191,11 +209,13 @@ font:destroy()
 | `is_focused(window)` | Verifica se a janela tem foco |
 | `set_resizable(window, bool)` | Habilita/desabilita redimensionamento |
 
+**Várias janelas:** dá para ter mais de uma janela aberta. Desenho, `pb.input` e `pb.ui` sempre usam a janela *atual* (a última criada, ou a passada para `make_current`). As janelas compartilham texturas, fontes e shaders. Quando todas as janelas são destruídas, texturas e shaders ficam inválidos (`is_valid()` retorna `false` e desenhá-los não faz nada); fontes são reconstruídas automaticamente na próxima janela.
+
 ### pb.renderer
 
 | Função | Descrição |
 |--------|-----------|
-| `init()` | Inicializa o renderer |
+| `init()` | Cria os objetos de GPU do renderer; retorna `true` ou `nil, erro` (opcional, também é feito sob demanda) |
 | `clear(r, g, b, a)` | Limpa a tela com a cor |
 | `begin(width, height)` | Inicia um batch de render 2D |
 | `finish()` | Finaliza o batch de render |
@@ -208,17 +228,26 @@ font:destroy()
 | `circle_filled(x, y, radius, color)` | Desenha círculo preenchido |
 | `triangle(...)` | Desenha contorno de triângulo |
 | `triangle_filled(...)` | Desenha triângulo preenchido |
-| `set_point_size(size)` | Define tamanho de pontos |
-| `set_line_width(width)` | Define largura de linhas |
+| `set_point_size(size)` / `get_point_size()` | Define/retorna o tamanho dos pontos de `pixel` |
+| `set_line_width(width)` / `get_line_width()` | Define/retorna a largura de linhas e contornos (qualquer largura, desenhada com triângulos) |
 | `color(r, g, b, a)` | Cria uma tabela de cor (floats 0.0-1.0 ou hex) |
 | `color255(r, g, b, a)` | Cria uma tabela de cor a partir de inteiros 0-255 |
 | `color_unpack(color)` | Desempacota Color → r, g, b, a (0.0-1.0) |
 | `set_clear_color(r, g, b, a?)` | Define o estado da cor de limpeza do OpenGL |
 | `enable_depth_test(enabled)` | Habilita/desabilita depth test do OpenGL |
-| `enable_blend(enabled)` | Habilita/desabilita blend alpha |
+| `enable_blend(enabled)` | Atalho para `set_blend_mode("alpha")` / `set_blend_mode("none")` |
+| `set_blend_mode(modo)` / `get_blend_mode()` | `"alpha"` (padrão), `"add"`, `"multiply"`, `"premultiplied"`, `"none"` |
+| `polyline(pontos, cor)` | Linha aberta por `{x1, y1, x2, y2, ...}` (ou `{{x, y}, ...}`) |
+| `polygon(pontos, cor)` / `polygon_filled(pontos, cor)` | Contorno / preenchimento de polígono (côncavos funcionam) |
+| `rect_rounded(x, y, w, h, raio, cor)` / `rect_rounded_filled(...)` | Retângulo arredondado |
+| `arc(cx, cy, raio, inicio_graus, fim_graus, cor)` / `arc_filled(...)` | Arco / fatia (0° = direita, sentido horário) |
+| `set_target(textura\|nil)` / `get_target()` | Desenha numa textura (render target); `nil` volta para a janela |
 | `set_viewport(x, y, width, height)` | Define o viewport do OpenGL |
 | `get_info()` | Retorna tabela com info OpenGL (`version`, `renderer`, `vendor`, `glsl_version`) |
+| `read_pixel(x, y, screen_height)` | Lê um pixel do framebuffer (retorna r, g, b, a) |
 | `colors.WHITE`, `colors.RED`, etc. | Cores pré-definidas |
+
+Coordenadas e tamanhos aceitam valores fracionários (precisão sub-pixel), então movimento com câmera ou `dt` fica suave.
 
 ### pb.texture
 
@@ -226,6 +255,7 @@ font:destroy()
 |--------|-----------|
 | `load(filepath)` | Carrega textura de arquivo (PNG, JPG, BMP, TGA) |
 | `create(w, h, data?)` | Cria textura com dados RGBA opcionais |
+| `create_target(w, h)` | Cria uma textura vazia para desenhar nela (`renderer.set_target`) |
 | `flush()` | Faz flush de desenhos de textura pendentes |
 
 #### Métodos da Texture
@@ -242,6 +272,27 @@ font:destroy()
 | `texture:get_width()` | Retorna largura |
 | `texture:get_height()` | Retorna altura |
 | `texture:destroy()` | Libera recursos da textura |
+| `texture:is_valid()` | `false` depois de `destroy()` ou quando todas as janelas foram fechadas |
+| `texture:is_target()` | `true` para render targets |
+| `texture:set_filter("nearest"\|"linear")` | Escala pixel art ou suave |
+| `texture:set_wrap("clamp"\|"repeat"\|"mirror")` | O que aparece com UVs fora de 0..1 |
+| `texture:draw_quad(pontos, uvs?, r?, g?, b?, a?)` | Desenha quaisquer 4 cantos com quaisquer UVs |
+
+Exemplo de render target (jogo em baixa resolução escalado para a janela):
+
+```lua
+local tela = pb.texture.create_target(320, 180)
+tela:set_filter("nearest")
+-- a cada frame
+pb.renderer.begin(w, h)
+pb.renderer.set_target(tela)
+pb.renderer.clear(0, 0, 0, 0)
+desenhar_mundo()                 -- desenhado em 320x180
+pb.renderer.set_target(nil)
+tela:draw(0, 0, w, h)            -- escalado para a janela
+pb.renderer.finish()
+```
+
 ### pb.input
 
 | Função | Descrição |
@@ -253,20 +304,35 @@ font:destroy()
 | `set_mouse_position(x, y)` | Define posição do cursor |
 | `set_cursor_visible(visible)` | Mostra/esconde o cursor |
 | `set_cursor_locked(locked)` | Trava/destrava cursor (estilo FPS) |
+| `is_key_just_pressed(key)` / `is_key_just_released(key)` | `true` só no frame em que a tecla desceu / subiu |
+| `is_key_repeated(key)` | Desceu ou foi repetida pelo sistema neste frame |
+| `is_mouse_button_just_pressed(b)` / `is_mouse_button_just_released(b)` | Igual, para botões do mouse |
+| `get_scroll()` | Movimento da roda/touchpad neste frame (dx, dy) |
+| `get_text()` | Texto UTF-8 digitado neste frame |
+| `inject_key`, `inject_mouse_button`, `inject_mouse_position`, `inject_scroll`, `inject_text` | Simulam input (testes, replays, controles na tela) |
+| `get_gamepads()` | Ids dos gamepads conectados (a partir de 1) |
+| `is_gamepad_connected(id)` / `get_gamepad_name(id)` | Informações do gamepad |
+| `get_gamepad_axis(id, eixo)` | Valor de analógico/gatilho (-1..1) |
+| `is_gamepad_button_pressed(id, b)` / `_just_pressed` / `_just_released` | Botões do gamepad |
+
+Um frame é o intervalo entre duas chamadas de `pb.window.poll_events()`, então chame-a uma vez por frame.
 
 #### Constantes de Tecla
 
-`KEY_A` a `KEY_Z`, `KEY_0` a `KEY_9`, `KEY_SPACE`, `KEY_ESCAPE`, `KEY_ENTER`, `KEY_TAB`, `KEY_BACKSPACE`, `KEY_UP`, `KEY_DOWN`, `KEY_LEFT`, `KEY_RIGHT`, `KEY_F1` a `KEY_F3`, `KEY_F11`, `KEY_F12`, `KEY_LEFT_SHIFT`, `KEY_RIGHT_SHIFT`, `KEY_LEFT_CTRL`, `KEY_RIGHT_CTRL`, `KEY_LEFT_ALT`, `KEY_RIGHT_ALT`
+`KEY_A` a `KEY_Z`, `KEY_0` a `KEY_9`, `KEY_F1` a `KEY_F12`, `KEY_SPACE`, `KEY_ESCAPE`, `KEY_ENTER`, `KEY_KP_ENTER`, `KEY_TAB`, `KEY_BACKSPACE`, `KEY_DELETE`, `KEY_INSERT`, `KEY_HOME`, `KEY_END`, `KEY_PAGE_UP`, `KEY_PAGE_DOWN`, `KEY_UP`, `KEY_DOWN`, `KEY_LEFT`, `KEY_RIGHT`, `KEY_LEFT_SHIFT`, `KEY_RIGHT_SHIFT`, `KEY_LEFT_CTRL`, `KEY_RIGHT_CTRL`, `KEY_LEFT_ALT`, `KEY_RIGHT_ALT`, `KEY_LEFT_SUPER`, `KEY_RIGHT_SUPER`
 
-#### Constantes do Mouse
+#### Constantes de Mouse e Gamepad
 
-`MOUSE_LEFT`, `MOUSE_RIGHT`, `MOUSE_MIDDLE`
+`MOUSE_LEFT`, `MOUSE_RIGHT`, `MOUSE_MIDDLE`, `MOUSE_4`, `MOUSE_5`
+
+`GAMEPAD_A`, `GAMEPAD_B`, `GAMEPAD_X`, `GAMEPAD_Y` (apelidos `GAMEPAD_CROSS`, `GAMEPAD_CIRCLE`, `GAMEPAD_SQUARE`, `GAMEPAD_TRIANGLE`), `GAMEPAD_LEFT_BUMPER`, `GAMEPAD_RIGHT_BUMPER`, `GAMEPAD_BACK`, `GAMEPAD_START`, `GAMEPAD_GUIDE`, `GAMEPAD_LEFT_THUMB`, `GAMEPAD_RIGHT_THUMB`, `GAMEPAD_DPAD_UP/RIGHT/DOWN/LEFT`, `GAMEPAD_AXIS_LEFT_X/LEFT_Y/RIGHT_X/RIGHT_Y/LEFT_TRIGGER/RIGHT_TRIGGER`
 
 ### pb.audio
 
 | Função | Descrição |
 |--------|----------|
-| `load(filepath)` | Carrega arquivo de áudio (WAV, MP3, FLAC), retorna Sound |
+| `load(filepath, opcoes?)` | Carrega arquivo de áudio (WAV, MP3, FLAC), retorna Sound. `opcoes = { stream = true, group = g }` |
+| `new_group()` | Cria um grupo de volume (ex.: música / efeitos) com `set_volume`, `get_volume`, `pause`, `resume`, `is_paused`, `destroy` |
 | `set_master_volume(volume)` | Define volume master (0.0–2.0) |
 | `get_master_volume()` | Retorna volume master atual |
 | `shutdown()` | Encerra o engine de áudio |
@@ -286,6 +352,10 @@ font:destroy()
 | `sound:get_volume()` | Retorna volume atual |
 | `sound:set_pitch(pitch)` | Define pitch (1.0 = normal, 0.5 = lento, 2.0 = rápido) |
 | `sound:get_pitch()` | Retorna pitch atual |
+| `sound:set_pan(pan)` / `sound:get_pan()` | Posição estéreo (-1 esquerda, 0 centro, 1 direita) |
+| `sound:get_duration()` / `sound:get_position()` | Duração e posição em segundos |
+| `sound:seek(segundos)` | Pula para uma posição |
+| `sound:is_streamed()` | Carregado com `stream = true` |
 | `sound:destroy()` | Libera recursos do som |
 
 ### pb.text
@@ -299,29 +369,29 @@ font:destroy()
 
 | Método | Descrição |
 |--------|-----------|
-| `font:draw(text, x, y, color)` | Desenha texto na posição com cor |
+| `font:draw(text, x, y, color)` | Desenha texto UTF-8 na posição com cor (latim com acentos, `€`, travessões e aspas; outros caracteres aparecem como `?`) |
 | `font:measure(text)` | Retorna largura e altura do texto sem desenhar |
 | `font:set_size(size)` | Altera tamanho da fonte (re-rasteriza atlas) |
 | `font:get_size()` | Retorna tamanho atual da fonte em pixels |
 | `font:get_line_height()` | Retorna altura da linha em pixels |
 | `font:destroy()` | Libera recursos da fonte |
 
-> **Nota:** Chame `pb.renderer.flush()` antes de desenhar texto, e `pb.text.flush()` antes de desenhar primitivas — eles usam shaders diferentes.
+A ordem entre primitivas, texturas e texto é preservada automaticamente (o batch anterior é desenhado quando o tipo muda).
 
 ### pb.shader
 
 | Função | Descrição |
 |--------|-----------|
 | `create(vertex_src, fragment_src)` | Compila shader de strings GLSL, retorna Shader |
-| `load(vertex_path, fragment_path)` | Carrega e compila shader de arquivos, retorna Shader |
-| `unuse()` | Desativa o shader atual (restaura padrão) |
+| `load(vertex_path, fragment_path)` | Carrega e compila shader de arquivos, retorna Shader (aceita `shader:reload()` e `shader:reload_if_changed()`) |
+| `unuse()` | Volta aos shaders internos |
 
 #### Métodos do Shader
 
 | Método | Descrição |
 |--------|-----------|
-| `shader:use()` | Ativa este shader para renderização |
-| `shader:unuse()` | Desativa este shader |
+| `shader:use()` | Desenha primitivas e texturas com este shader até `unuse()` |
+| `shader:unuse()` | Volta aos shaders internos |
 | `shader:set_int(name, value)` | Define um uniform inteiro |
 | `shader:set_float(name, value)` | Define um uniform float |
 | `shader:set_vec2(name, x, y)` | Define um uniform vec2 |
@@ -330,7 +400,54 @@ font:destroy()
 | `shader:set_mat4(name, {m1..m16})` | Define um uniform mat4 (16 floats, column-major) |
 | `shader:get_id()` | Retorna o ID do programa OpenGL |
 | `shader:is_valid()` | Verifica se o shader compilou com sucesso |
+| `shader:reload()` | Recompila a partir dos arquivos (só para `shader.load`); se der erro, mantém o programa antigo |
+| `shader:reload_if_changed()` | `true` se os arquivos mudaram e recompilou, `false` se nada mudou, `nil, erro` se a edição não compila |
 | `shader:destroy()` | Libera recursos GPU do shader |
+
+### pb.studio
+
+| Função | Descrição |
+|--------|-----------|
+| `list_dir(caminho)` | Lista os nomes dos arquivos de um diretório |
+| `get_file_modified_time(caminho)` | Data de modificação (segundos) |
+| `copy_file(origem, destino)` | Copia um arquivo |
+| `make_dir(caminho)` | Cria um diretório e os pais que faltarem |
+| `exists(caminho)` | `true/false` e `"file"` ou `"directory"` |
+| `watch(caminhos)` | Observa arquivos/pastas: `watcher:poll()` devolve os arquivos alterados desde a última chamada |
+
+### pb.ui
+
+GUI imediata. Chame `set_font` antes do primeiro frame e `pb.window.poll_events()` uma vez por frame.
+
+| Função | Descrição |
+|--------|-----------|
+| `set_font(font)` | Fonte usada pelos widgets (`nil` limpa) |
+| `begin_frame()` / `end_frame()` | Início e fim de um frame de UI |
+| `label(texto, x?, y?, cor)` | Texto |
+| `panel(titulo, x, y, w, h)` | Painel com barra de título; retorna a área de conteúdo (x, y, w, h) |
+| `button(id, label, x?, y?, w?, h?, cor?)` | Botão (retorna `true` ao clicar ou com Enter/Espaço em foco) |
+| `slider(id, label, x, y, w, h, valor, min, max)` | Slider (retorna o valor; setas mexem quando em foco) |
+| `checkbox(id, label, marcado, x?, y?, tamanho?)` | Checkbox (retorna o novo estado) |
+| `text_input(id, texto, x?, y?, w?, h?)` | Campo de texto (retorna texto, mudou, enviado) |
+| `begin_layout(x?, y?, w?, opcoes?)` / `end_layout()` | Layout automático em coluna/linha; widgets sem coordenadas ocupam o próximo espaço |
+| `layout_next(w?, h?)` / `spacer(tamanho?)` | Reserva um espaço / adiciona espaço vazio |
+| `get_focus()` / `set_focus(id)` / `wants_keyboard()` | Foco do teclado (Tab, Shift+Tab, Enter/Espaço, setas, Esc) |
+| `set_theme(t)` / `get_theme()` | Cores, espaçamentos e `corner_radius` |
+
+Todo widget também aceita uma tabela de opções:
+
+```lua
+local x, y, w = pb.ui.panel("Configurações", 20, 20, 260, 200)
+pb.ui.begin_layout(x, y, w)
+volume = pb.ui.slider{ id = "vol", label = "Volume", value = volume }
+mudo = pb.ui.checkbox{ id = "mudo", label = "Mudo", checked = mudo }
+nome = pb.ui.text_input{ id = "nome", text = nome, placeholder = "Seu nome" }
+pb.ui.begin_layout(nil, nil, nil, { direction = "row", columns = 2 })
+if pb.ui.button("ok", "OK") then aplicar() end
+if pb.ui.button("cancelar", "Cancelar") then fechar() end
+pb.ui.end_layout()
+pb.ui.end_layout()
+```
 
 ### pb.time
 
@@ -367,28 +484,38 @@ Cores podem ser passadas como:
 ### Exemplo de Shader
 
 ```lua
--- Cria um fragment shader customizado
+-- Enquanto ativo, um shader customizado substitui o shader interno
+-- de primitivas e texturas (o texto continua com o interno).
 local vs = [[
 #version 330 core
-layout(location = 0) in vec2 aPos;
-void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+layout(location = 0) in vec2 aPos;    // posição em pixels
+layout(location = 1) in vec4 aColor;  // cor do vértice
+uniform mat4 projection;              // preenchida pelo renderer (respeita câmera/UI)
+out vec4 vColor;
+void main() { vColor = aColor; gl_Position = projection * vec4(aPos, 0.0, 1.0); }
 ]]
 local fs = [[
 #version 330 core
+in vec4 vColor;
 out vec4 FragColor;
 uniform float uTime;
-void main() {
-    FragColor = vec4(sin(uTime)*0.5+0.5, 0.3, 0.8, 1.0);
-}
+void main() { FragColor = vColor * vec4(sin(uTime)*0.5+0.5, 0.3, 0.8, 1.0); }
 ]]
 
-local shader = pb.shader.create(vs, fs)
-shader:use()
+local shader = assert(pb.shader.create(vs, fs))
+shader:use()                                -- desenha o que estava pendente antes
 shader:set_float("uTime", pb.time.get())
--- desenha geometria ...
-shader:unuse()
+pb.renderer.rect_filled(0, 0, 200, 200, 1, 1, 1, 1)   -- desenhado com o shader
+shader:unuse()                              -- volta ao shader interno
 shader:destroy()
 ```
+
+Layout de vértices que um shader customizado recebe:
+
+| Desenho | Atributos | Uniforms preenchidas (se declaradas) |
+|---------|------------|----------------------------------|
+| Primitivas | `0: vec2 aPos`, `1: vec4 aColor` | `mat4 projection`, `float pointSize` |
+| Texturas | `0: vec2 aPos`, `1: vec2 aTexCoord`, `2: vec4 aColor` | `mat4 projection`, `sampler2D textureSampler` |
 
 ## Dependências
 
@@ -411,6 +538,15 @@ make LUA_VERSION=5.4   # Força Lua 5.4
 make LUA_VERSION=5.5   # Força Lua 5.5
 ```
 
+### macOS (experimental)
+
+```bash
+brew install glfw lua pkgconf
+make
+```
+
+O suporte a macOS é compilado e testado no CI sem display; relate problemas.
+
 ### Windows (MSYS2/MinGW)
 
 1. Instale o MSYS2 e abra o terminal MinGW64
@@ -430,6 +566,20 @@ package.cpath = ".\\?.dll;" .. package.cpath
 local pb = require("PudimBasicsGl")
 ```
 
+## Testes
+
+```bash
+make test            # compila e roda tests/test_*.lua (precisa de display)
+./run_tests.sh       # o mesmo, iniciando Xvfb sozinho em Linux sem display
+./run_tests.sh render              # só arquivos cujo nome contém "render"
+PB_TEST_NO_WINDOW=1 make test      # só os testes que não precisam de janela OpenGL
+make test LUA=lua5.4               # escolhe o interpretador
+```
+
+Cada `tests/test_*.lua` é um script independente que usa `tests/helper.lua`; os testes de renderização desenham e conferem o resultado com `renderer.read_pixel`. O CI roda a suíte completa no Linux (Lua 5.4 e 5.5, sob Xvfb), compila o rockspec de desenvolvimento do LuaRocks e roda os testes sem janela no Windows (MSYS2) e no macOS.
+
+Para compilar o checkout atual via LuaRocks: `luarocks make rockspecs/pudimbasicsgl-scm-1.rockspec`.
+
 ## Scripts de Exemplo
 
 - `examples/main.lua` - Demo básico de render
@@ -442,19 +592,21 @@ local pb = require("PudimBasicsGl")
 - `examples/text_demo.lua` - Demo de renderização de texto e carregamento de fontes
 - `examples/camera_demo.lua` - Demo de câmera 2D: pan, zoom, rotação e conversão de coordenadas
 - `examples/shader_demo.lua` - Shader GLSL customizado com efeito de onda de cor animada
+- `examples/ui_demo.lua` - Layout de UI, campo de texto, checkbox, foco e temas, além de render target, blend modes e polígonos
 - `examples/api_reference.lua` - Exemplo completo de referência da API
 
 ## Ferramenta de linha de comando (pbgl)
 
-Uma pequena CLI chamada `pbgl` é instalada com o rock. Ela fornece dois comandos:
+Uma pequena CLI chamada `pbgl` é instalada com o rock (Linux, macOS e Windows):
 
-- `pbgl show-examples` — Copia os scripts de exemplo empacotados para `./demos/` no diretório atual
-- `pbgl help` — Mostra informações de uso
-
-Após rodar `pbgl show-examples` você terá uma pasta `./demos/`; execute um exemplo com:
+- `pbgl new <nome>`: cria um projeto. O `main.lua` abre a janela e roda o loop; o `game.lua` guarda o seu jogo e é **recarregado quando você salva**, mostrando erros sem fechar a janela. Também cria `assets/` e um `.luarc.json` para autocompletar.
+- `pbgl run [pasta|arquivo.lua]`: roda um projeto (o `main.lua` dele) a partir da própria pasta.
+- `pbgl show-examples`: copia os exemplos para `./demos/`.
+- `pbgl version`: mostra `PudimBasicsGl.VERSION`.
 
 ```bash
-lua demos/main.lua
+pbgl new meujogo
+pbgl run meujogo
 ```
 
 Certifique-se de que `~/.luarocks/bin` está no seu PATH para poder chamar `pbgl` diretamente:
@@ -465,14 +617,24 @@ export PATH="$HOME/.luarocks/bin:$PATH"
 
 ## Troubleshooting ⚠️
 
-- Teste rápido: rode `make test`. O alvo executa `scripts/test_preload.sh`, que tenta criar uma janela 1x1 sem precisar de `LD_PRELOAD`. Em ambientes sem display ele tentará usar `Xvfb` automaticamente.
+- Teste rápido: rode `./run_tests.sh preload`. O teste `tests/test_preload.lua` tenta criar uma janela 1x1 sem precisar de `LD_PRELOAD`. Em ambientes sem display o script tenta usar `Xvfb` automaticamente.
 - Se o teste falhar, execute manualmente para coletar informações:
   - `ldd ./PudimBasicsGl.so` — mostra dependências dinâmicas
   - `ldd /usr/lib/libglfw.so.3` — verifica se o GLFW está instalado e resolvível
-  - Tente executar com `LD_PRELOAD=/usr/lib/libglfw.so.3 lua scripts/main.lua` como fallback (modo de diagnóstico somente).
-- CI: há um workflow de GitHub Actions (`.github/workflows/ci.yml`) que instala dependências em Ubuntu e roda `make test` sob Xvfb; use-o como referência para configurar runners ou debug remoto.
+  - Tente executar com `LD_PRELOAD=/usr/lib/libglfw.so.3 lua examples/main.lua` como fallback (modo de diagnóstico somente).
+- CI: há um workflow de GitHub Actions (`.github/workflows/ci.yml`) que roda `make test` sob Xvfb no Ubuntu (Lua 5.4 e 5.5) e os testes sem janela no Windows e macOS; use-o como referência para configurar runners ou debug remoto.
 
 Se você ainda tiver problemas em uma distribuição específica, cole a saída de `make test` e eu ajudo a diagnosticar.
+## Publicando uma versão
+
+Veja o [CHANGELOG.md](CHANGELOG.md). As versões seguem `MAJOR.MINOR.PATCH-REVISÃO` (SemVer + revisão do LuaRocks).
+
+1. Renomeie `## [Unreleased]` no `CHANGELOG.md` para `## [X.Y.Z] - data`.
+2. `lua scripts/new_release.lua X.Y.Z-1` cria `rockspecs/pudimbasicsgl-X.Y.Z-1.rockspec` a partir do rockspec de desenvolvimento.
+3. Faça o commit e depois `git tag vX.Y.Z-1 && git push origin master vX.Y.Z-1`.
+
+O workflow `Release` testa a tag, cria o release no GitHub com o `.src.rock` anexado e envia para o LuaRocks quando o secret `LUAROCKS_API_KEY` está configurado.
+
 ## Créditos
 
 - Arquivo de áudio de exemplo (`examples/example.mp3`) do [file-examples.com](https://file-examples.com/index.php/sample-audio-files/sample-mp3-download/) — usado apenas para testes/demonstração.

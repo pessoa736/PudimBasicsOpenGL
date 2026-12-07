@@ -38,8 +38,58 @@ extern void lua_register_studio_api(lua_State* L);
 extern void lua_register_ui_api(lua_State* L);
 extern void lua_register_math_api(lua_State* L);
 
+#include "platform/window.h"
+#include "util/log.h"
+
+// PudimBasicsGl.set_log_level(level)
+// level: "none" | "error" | "warn" | "info" | "debug"
+static int l_set_log_level(lua_State* L) {
+    const char* name = luaL_checkstring(L, lua_istable(L, 1) ? 2 : 1);
+    int level = pb_log_level_from_name(name);
+    if (level < 0) {
+        return luaL_error(L, "invalid log level '%s' (use none, error, warn, info or debug)", name);
+    }
+    pb_log_set_level((PbLogLevel)level);
+    return 0;
+}
+
+// PudimBasicsGl.get_log_level() -> string
+static int l_get_log_level(lua_State* L) {
+    lua_pushstring(L, pb_log_level_name(pb_log_get_level()));
+    return 1;
+}
+
+// Finalizer of a sentinel kept in the registry: runs when the Lua state is
+// closed, after the Window userdata (created later) have been collected.
+static int l_module_gc(lua_State* L) {
+    (void)L;
+    window_shutdown_platform();
+    return 0;
+}
+
+static void register_shutdown_sentinel(lua_State* L) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "PudimBasicsGl.sentinel");
+    int exists = !lua_isnil(L, -1);
+    lua_pop(L, 1);
+    if (exists) return;
+
+    lua_newuserdata(L, 1);
+    lua_newtable(L);
+    lua_pushcfunction(L, l_module_gc);
+    lua_setfield(L, -2, "__gc");
+    lua_setmetatable(L, -2);
+    lua_setfield(L, LUA_REGISTRYINDEX, "PudimBasicsGl.sentinel");
+}
+
 // Module entry point - called when require("PudimBasicsGl") is used
+// Library version (MAJOR.MINOR.PATCH). Keep in sync with the rockspec:
+// scripts/new_release.lua refuses to release when they differ.
+#define PB_VERSION "1.2.0"
+
 int luaopen_PudimBasicsGl(lua_State* L) {
+    register_shutdown_sentinel(L);
+    pb_log_init_from_env();
+
     // Create the main 'PudimBasicsGl' table
     lua_newtable(L);
     
@@ -60,6 +110,14 @@ int luaopen_PudimBasicsGl(lua_State* L) {
     lua_register_studio_api(L);
     lua_register_ui_api(L);
     lua_register_math_api(L);
+
+    lua_pushliteral(L, PB_VERSION);
+    lua_setfield(L, -2, "VERSION");
+
+    lua_pushcfunction(L, l_set_log_level);
+    lua_setfield(L, -2, "set_log_level");
+    lua_pushcfunction(L, l_get_log_level);
+    lua_setfield(L, -2, "get_log_level");
     
     // Return the PudimBasicsGl table
     return 1;

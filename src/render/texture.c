@@ -1,16 +1,19 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb/stb_image.h"
+#include "../util/log.h"
 
 #include "texture.h"
 #include "camera.h"
 #include "renderer.h"
+#include "gl_context.h"
+#include "shader.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
 // Texture shader sources
-static const char* texture_vertex_shader_source = 
+static const char texture_vertex_shader_source[] =
     "#version 330 core\n"
     "layout (location = 0) in vec2 aPos;\n"
     "layout (location = 1) in vec2 aTexCoord;\n"
@@ -24,7 +27,7 @@ static const char* texture_vertex_shader_source =
     "    Color = aColor;\n"
     "}\n";
 
-static const char* texture_fragment_shader_source = 
+static const char texture_fragment_shader_source[] =
     "#version 330 core\n"
     "in vec2 TexCoord;\n"
     "in vec4 Color;\n"
@@ -40,138 +43,83 @@ static const char* texture_fragment_shader_source =
 #define TEXTURE_MAX_VERTICES 65536
 #define TEXTURE_VERTEX_SIZE 8  // x, y, u, v, r, g, b, a
 
+static GlPipeline g_pipeline = {
+    .name = "Texture",
+    .vertex_src = texture_vertex_shader_source,
+    .fragment_src = texture_fragment_shader_source,
+    .texture_uniform = "textureSampler",
+    .attrib_sizes = {2, 2, 4, 0},
+    .stride_floats = TEXTURE_VERTEX_SIZE,
+    .buffer_bytes = TEXTURE_MAX_VERTICES * TEXTURE_VERTEX_SIZE * sizeof(float),
+    .on_create = NULL,
+};
+
 typedef struct {
-    GLuint vao;
-    GLuint vbo;
-    GLuint shader;
-    GLint projection_loc;
-    GLint texture_loc;
     float vertices[TEXTURE_MAX_VERTICES * TEXTURE_VERTEX_SIZE];
     int vertex_count;
     GLuint current_texture;
     int screen_width;
     int screen_height;
-    int initialized;
 } TextureRendererState;
 
 static TextureRendererState tex_state = {0};
 
-static GLuint create_texture_shader(void) {
-    GLuint vertex_shader = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vertex_shader, 1, &texture_vertex_shader_source, NULL);
-    glCompileShader(vertex_shader);
-    
-    GLint success;
-    char info_log[512];
-    glGetShaderiv(vertex_shader, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        glGetShaderInfoLog(vertex_shader, 512, NULL, info_log);
-        fprintf(stderr, "[Texture] Vertex shader error: %s\n", info_log);
-    }
-    
-    GLuint fragment_shader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fragment_shader, 1, &texture_fragment_shader_source, NULL);
-    glCompileShader(fragment_shader);
-    
-    glGetShaderiv(fragment_shader, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        glGetShaderInfoLog(fragment_shader, 512, NULL, info_log);
-        fprintf(stderr, "[Texture] Fragment shader error: %s\n", info_log);
-    }
-    
-    GLuint program = glCreateProgram();
-    glAttachShader(program, vertex_shader);
-    glAttachShader(program, fragment_shader);
-    glLinkProgram(program);
-    
-    glGetProgramiv(program, GL_LINK_STATUS, &success);
-    if (!success) {
-        glGetProgramInfoLog(program, 512, NULL, info_log);
-        fprintf(stderr, "[Texture] Shader linking error: %s\n", info_log);
-    }
-    
-    glDeleteShader(vertex_shader);
-    glDeleteShader(fragment_shader);
-    
-    return program;
+int texture_renderer_init(void) {
+    return gl_pipeline_acquire(&g_pipeline) != NULL;
 }
 
-void texture_renderer_init(void) {
-    if (tex_state.initialized) return;
-    
-    tex_state.shader = create_texture_shader();
-    tex_state.projection_loc = glGetUniformLocation(tex_state.shader, "projection");
-    tex_state.texture_loc = glGetUniformLocation(tex_state.shader, "textureSampler");
-    
-    glGenVertexArrays(1, &tex_state.vao);
-    glGenBuffers(1, &tex_state.vbo);
-    
-    glBindVertexArray(tex_state.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, tex_state.vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(tex_state.vertices), NULL, GL_DYNAMIC_DRAW);
-    
-    // Position attribute (location 0)
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, TEXTURE_VERTEX_SIZE * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    
-    // Texture coord attribute (location 1)
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, TEXTURE_VERTEX_SIZE * sizeof(float), (void*)(2 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    
-    // Color attribute (location 2)
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, TEXTURE_VERTEX_SIZE * sizeof(float), (void*)(4 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
-    
-    tex_state.vertex_count = 0;
-    tex_state.current_texture = 0;
-    tex_state.initialized = 1;
-    
-    printf("[Texture] Texture renderer initialized\n");
+const char* texture_renderer_get_error(void) {
+    return g_pipeline.error;
 }
 
 void texture_renderer_shutdown(void) {
-    if (!tex_state.initialized) return;
-    
-    glDeleteVertexArrays(1, &tex_state.vao);
-    glDeleteBuffers(1, &tex_state.vbo);
-    glDeleteProgram(tex_state.shader);
-    tex_state.initialized = 0;
+    // GL objects are released per context by the window module
+    tex_state.vertex_count = 0;
+    tex_state.current_texture = 0;
 }
 
 void texture_renderer_flush(void) {
-    if (tex_state.vertex_count == 0 || !tex_state.initialized) return;
+    if (tex_state.vertex_count == 0) return;
+
+    GlPipelineSlot* slot = gl_pipeline_acquire(&g_pipeline);
+    if (!slot) {
+        tex_state.vertex_count = 0;
+        return;
+    }
     
-    // Enable alpha blending for transparent textures (PNG, etc.)
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    
-    // Get the correct projection matrix (UI mode = plain ortho, otherwise camera)
+    renderer_apply_blend();
+
     float projection[16];
-    if (renderer_is_ui_mode()) {
-        renderer_get_ui_projection(projection, tex_state.screen_width, tex_state.screen_height);
-    } else {
-        camera_get_matrix(projection, tex_state.screen_width, tex_state.screen_height);
+    renderer_compute_projection(projection, tex_state.screen_width, tex_state.screen_height);
+
+    // A custom shader (shader:use()) replaces the built-in one
+    GLuint program = slot->program;
+    GLint loc_projection = slot->loc_projection;
+    GLint loc_texture = slot->loc_texture;
+    Shader* custom = shader_get_active();
+    if (custom) {
+        program = custom->program;
+        loc_projection = glGetUniformLocation(program, "projection");
+        loc_texture = glGetUniformLocation(program, "textureSampler");
     }
 
-    glUseProgram(tex_state.shader);
-    glUniformMatrix4fv(tex_state.projection_loc, 1, GL_FALSE, projection);
-    glUniform1i(tex_state.texture_loc, 0);
+    glUseProgram(program);
+    if (loc_projection >= 0) glUniformMatrix4fv(loc_projection, 1, GL_FALSE, projection);
+    if (loc_texture >= 0) glUniform1i(loc_texture, 0);
     
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex_state.current_texture);
     
-    glBindVertexArray(tex_state.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, tex_state.vbo);
+    glBindVertexArray(slot->vao);
+    glBindBuffer(GL_ARRAY_BUFFER, slot->vbo);
     glBufferSubData(GL_ARRAY_BUFFER, 0, tex_state.vertex_count * TEXTURE_VERTEX_SIZE * sizeof(float), tex_state.vertices);
     
     glDrawArrays(GL_TRIANGLES, 0, tex_state.vertex_count);
     
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
-    glUseProgram(0);
+    if (custom) glUseProgram(custom->program);  // keep set_* calls working
+    else glUseProgram(0);
     
     tex_state.vertex_count = 0;
 }
@@ -194,8 +142,11 @@ static void add_texture_vertex(float x, float y, float u, float v, float r, floa
     tex_state.vertex_count++;
 }
 
+// Called before each quad: binds the texture and guarantees room for a whole
+// quad so a flush never splits its triangles.
 static void ensure_texture(GLuint texture_id) {
-    if (tex_state.current_texture != texture_id) {
+    if (tex_state.current_texture != texture_id ||
+        tex_state.vertex_count + 6 > TEXTURE_MAX_VERTICES) {
         texture_renderer_flush();
         tex_state.current_texture = texture_id;
     }
@@ -210,7 +161,7 @@ Texture* texture_load(const char* filepath) {
     unsigned char* data = stbi_load(filepath, &width, &height, &channels, 4); // Force RGBA
     
     if (!data) {
-        fprintf(stderr, "[Texture] Failed to load: %s - %s\n", filepath, stbi_failure_reason());
+        PB_LOG_WARN("Texture", "failed to load %s: %s", filepath, stbi_failure_reason());
         return NULL;
     }
     
@@ -219,7 +170,7 @@ Texture* texture_load(const char* filepath) {
     
     if (texture) {
         texture->channels = channels;
-        printf("[Texture] Loaded: %s (%dx%d, %d channels)\n", filepath, width, height, channels);
+        PB_LOG_INFO("Texture", "loaded %s (%dx%d, %d channels)", filepath, width, height, channels);
     }
     
     return texture;
@@ -232,7 +183,7 @@ Texture* texture_load_with_colorkey(const char* filepath, unsigned char r, unsig
     unsigned char* data = stbi_load(filepath, &width, &height, &channels, 4); // Force RGBA
     
     if (!data) {
-        fprintf(stderr, "[Texture] Failed to load: %s - %s\n", filepath, stbi_failure_reason());
+        PB_LOG_WARN("Texture", "failed to load %s: %s", filepath, stbi_failure_reason());
         return NULL;
     }
     
@@ -248,15 +199,22 @@ Texture* texture_load_with_colorkey(const char* filepath, unsigned char r, unsig
     
     if (texture) {
         texture->channels = channels;
-        printf("[Texture] Loaded with colorkey: %s (%dx%d)\n", filepath, width, height);
+        PB_LOG_INFO("Texture", "loaded with colorkey %s (%dx%d)", filepath, width, height);
     }
     
     return texture;
 }
 
 Texture* texture_create(int width, int height, unsigned char* data) {
-    Texture* texture = (Texture*)malloc(sizeof(Texture));
+    if (gl_ctx_current_context() == 0) {
+        PB_LOG_WARN("Texture", "no OpenGL context: create a window first");
+        return NULL;
+    }
+    if (width <= 0 || height <= 0) return NULL;
+
+    Texture* texture = (Texture*)calloc(1, sizeof(Texture));
     if (!texture) return NULL;
+    texture->group = gl_ctx_current_group();
     
     texture->width = width;
     texture->height = height;
@@ -278,39 +236,121 @@ Texture* texture_create(int width, int height, unsigned char* data) {
     return texture;
 }
 
+int texture_is_valid(const Texture* texture) {
+    return texture && gl_ctx_group_alive(texture->group);
+}
+
+Texture* texture_create_target(int width, int height) {
+    Texture* texture = texture_create(width, height, NULL);
+    if (!texture) return NULL;
+    texture->is_target = 1;
+    if (!texture_target_fbo(texture)) {
+        texture_destroy(texture);
+        return NULL;
+    }
+    // Start fully transparent (glTexImage2D with NULL leaves it undefined)
+    GLint previous = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+    glBindFramebuffer(GL_FRAMEBUFFER, texture->fbo);
+    GLfloat clear_color[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, clear_color);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glClearColor(clear_color[0], clear_color[1], clear_color[2], clear_color[3]);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)previous);
+    return texture;
+}
+
+GLuint texture_target_fbo(Texture* texture) {
+    if (!texture || !texture->is_target || !texture_is_valid(texture)) return 0;
+    unsigned int ctx = gl_ctx_current_context();
+    if (ctx == 0) return 0;
+    if (texture->fbo && texture->fbo_context == ctx) return texture->fbo;
+
+    // First use in this context. An FBO from another context cannot be
+    // deleted from here; it is freed with that context.
+    GLint previous = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+    GLuint fbo = 0;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture->id, 0);
+    GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)previous);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        PB_LOG_WARN("Texture", "render target framebuffer incomplete (0x%x)", status);
+        glDeleteFramebuffers(1, &fbo);
+        return 0;
+    }
+    texture->fbo = fbo;
+    texture->fbo_context = ctx;
+    return fbo;
+}
+
+static void with_texture_bound(Texture* texture, GLenum pname, GLint value1, GLenum pname2) {
+    if (!texture_is_valid(texture) || gl_ctx_current_context() == 0) return;
+    // Pending quads of this texture must be drawn with the old parameters
+    if (tex_state.current_texture == texture->id) texture_renderer_flush();
+    glBindTexture(GL_TEXTURE_2D, texture->id);
+    glTexParameteri(GL_TEXTURE_2D, pname, value1);
+    glTexParameteri(GL_TEXTURE_2D, pname2, value1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void texture_set_filter(Texture* texture, int linear) {
+    with_texture_bound(texture, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST, GL_TEXTURE_MAG_FILTER);
+}
+
+void texture_set_wrap(Texture* texture, GLenum mode) {
+    with_texture_bound(texture, GL_TEXTURE_WRAP_S, (GLint)mode, GL_TEXTURE_WRAP_T);
+}
+
 void texture_destroy(Texture* texture) {
     if (texture) {
-        glDeleteTextures(1, &texture->id);
+        if (renderer_get_target() == texture) renderer_set_target(NULL);
+        // If the owning context is gone, its GL objects are already freed
+        if (gl_ctx_group_alive(texture->group)) {
+            if (tex_state.current_texture == texture->id) {
+                texture_renderer_flush();
+                tex_state.current_texture = 0;
+            }
+            if (texture->fbo && texture->fbo_context == gl_ctx_current_context()) {
+                glDeleteFramebuffers(1, &texture->fbo);
+            }
+            glDeleteTextures(1, &texture->id);
+        }
         free(texture);
     }
 }
 
 void texture_bind(Texture* texture, unsigned int slot) {
+    if (gl_ctx_current_context() == 0) return;
     glActiveTexture(GL_TEXTURE0 + slot);
-    glBindTexture(GL_TEXTURE_2D, texture ? texture->id : 0);
+    glBindTexture(GL_TEXTURE_2D, texture_is_valid(texture) ? texture->id : 0);
 }
 
 void texture_unbind(void) {
+    if (gl_ctx_current_context() == 0) return;
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 // --- Drawing Functions ---
 
-void render_texture(Texture* texture, int x, int y, int width, int height) {
+void render_texture(Texture* texture, float x, float y, float width, float height) {
     render_texture_tinted(texture, x, y, width, height, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
-void render_texture_tinted(Texture* texture, int x, int y, int width, int height,
+void render_texture_tinted(Texture* texture, float x, float y, float width, float height,
                            float r, float g, float b, float a) {
-    if (!texture || !tex_state.initialized) return;
+    if (!texture_is_valid(texture)) return;
     
     renderer_switch_batch(BATCH_TEXTURES);
     ensure_texture(texture->id);
     
-    float fx = (float)x;
-    float fy = (float)y;
-    float fw = (float)width;
-    float fh = (float)height;
+    float fx = x;
+    float fy = y;
+    float fw = width;
+    float fh = height;
     
     // UV coordinates
     float u0 = 0.0f, v0 = 0.0f;
@@ -327,20 +367,20 @@ void render_texture_tinted(Texture* texture, int x, int y, int width, int height
     add_texture_vertex(fx, fy + fh, u0, v1, r, g, b, a);
 }
 
-void render_texture_rotated(Texture* texture, int x, int y, int width, int height, float angle) {
+void render_texture_rotated(Texture* texture, float x, float y, float width, float height, float angle) {
     render_texture_ex(texture, x, y, width, height, angle, 0.5f, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
-void render_texture_ex(Texture* texture, int x, int y, int width, int height,
+void render_texture_ex(Texture* texture, float x, float y, float width, float height,
                        float angle, float origin_x, float origin_y,
                        float r, float g, float b, float a) {
-    if (!texture || !tex_state.initialized) return;
+    if (!texture_is_valid(texture)) return;
     
     renderer_switch_batch(BATCH_TEXTURES);
     ensure_texture(texture->id);
     
-    float fw = (float)width;
-    float fh = (float)height;
+    float fw = width;
+    float fh = height;
     
     // Origin in local space
     float ox = fw * origin_x;
@@ -380,37 +420,51 @@ void render_texture_ex(Texture* texture, int x, int y, int width, int height,
     add_texture_vertex(rotated[3][0], rotated[3][1], uvs[3][0], uvs[3][1], r, g, b, a);
 }
 
+void render_texture_quad(Texture* texture, const float xy[8], const float uv[8],
+                         float r, float g, float b, float a) {
+    if (!texture_is_valid(texture)) return;
+
+    renderer_switch_batch(BATCH_TEXTURES);
+    ensure_texture(texture->id);
+
+    static const int order[6] = { 0, 1, 2, 0, 2, 3 };
+    for (int i = 0; i < 6; i++) {
+        int k = order[i];
+        add_texture_vertex(xy[k * 2], xy[k * 2 + 1], uv[k * 2], uv[k * 2 + 1], r, g, b, a);
+    }
+}
+
 void render_texture_region(Texture* texture,
-                           int x, int y, int width, int height,
-                           int src_x, int src_y, int src_width, int src_height) {
+                           float x, float y, float width, float height,
+                           float src_x, float src_y, float src_width, float src_height) {
     render_texture_region_ex(texture, x, y, width, height, 
                              src_x, src_y, src_width, src_height,
                              0.0f, 0.5f, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 void render_texture_region_ex(Texture* texture,
-                              int x, int y, int width, int height,
-                              int src_x, int src_y, int src_width, int src_height,
+                              float x, float y, float width, float height,
+                              float src_x, float src_y, float src_width, float src_height,
                               float angle, float origin_x, float origin_y,
                               float r, float g, float b, float a) {
-    if (!texture || !tex_state.initialized) return;
+    if (!texture_is_valid(texture)) return;
     
     renderer_switch_batch(BATCH_TEXTURES);
     ensure_texture(texture->id);
     
-    float fw = (float)width;
-    float fh = (float)height;
+    float fw = width;
+    float fh = height;
     
     // Calculate UV coordinates from source rect
-    float u0 = (float)src_x / texture->width;
-    float v0 = (float)src_y / texture->height;
-    float u1 = (float)(src_x + src_width) / texture->width;
-    float v1 = (float)(src_y + src_height) / texture->height;
+    float u0 = src_x / (float)texture->width;
+    float v0 = src_y / (float)texture->height;
+    float u1 = (src_x + src_width) / (float)texture->width;
+    float v1 = (src_y + src_height) / (float)texture->height;
     
     if (angle == 0.0f) {
         // No rotation - simple quad
-        float fx = (float)x;
-        float fy = (float)y;
+        float fx = x;
+        float fy = y;
         
         add_texture_vertex(fx, fy, u0, v0, r, g, b, a);
         add_texture_vertex(fx + fw, fy, u1, v0, r, g, b, a);

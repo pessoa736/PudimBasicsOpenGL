@@ -1,9 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 #include "window.h"
+#include "../util/log.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <glad/glad.h>
+#include "../render/gl_context.h"
 
 #ifdef __linux__
 #include <dlfcn.h>
@@ -29,29 +31,106 @@ static void try_preload_glfw(void) {
 }
 #endif
 
+// Live windows (most recently created first) and GLFW init refcount
+static Window* g_windows = NULL;
+static Window* g_current = NULL;
+static int g_window_count = 0;
+
+static void set_current(Window* window) {
+    g_current = window;
+    if (window && window->handle) {
+        glfwMakeContextCurrent(window->handle);
+        gl_ctx_set_current(window->context_id, window->group_id);
+    } else {
+        glfwMakeContextCurrent(NULL);
+        gl_ctx_set_current(0, 0);
+    }
+}
+
 // Internal resize callback that updates Window struct and calls user callback
 static void framebuffer_size_callback(GLFWwindow* glfw_window, int width, int height) {
-    glViewport(0, 0, width, height);
-    
     Window* window = (Window*)glfwGetWindowUserPointer(glfw_window);
+    // glViewport acts on the current context: only touch it for that window
+    if (window && window == g_current) {
+        glViewport(0, 0, width, height);
+    }
     if (window) {
         window->width = width;
         window->height = height;
-        
+        window->pending_resize = 1;
+
         if (window->resize_callback) {
             window->resize_callback(width, height, window->resize_user_data);
         }
     }
 }
 
+static void key_callback(GLFWwindow* h, int key, int scancode, int action, int mods) {
+    (void)scancode; (void)mods;
+    Window* window = (Window*)glfwGetWindowUserPointer(h);
+    if (window) input_state_key(&window->input, key, action);
+}
+
+static void char_callback(GLFWwindow* h, unsigned int codepoint) {
+    Window* window = (Window*)glfwGetWindowUserPointer(h);
+    if (window) input_state_char(&window->input, codepoint);
+}
+
+static void mouse_button_callback(GLFWwindow* h, int button, int action, int mods) {
+    (void)mods;
+    Window* window = (Window*)glfwGetWindowUserPointer(h);
+    if (window) input_state_mouse(&window->input, button, action);
+}
+
+static void cursor_pos_callback(GLFWwindow* h, double x, double y) {
+    Window* window = (Window*)glfwGetWindowUserPointer(h);
+    if (window) input_state_mouse_move(&window->input, x, y);
+}
+
+static void scroll_callback(GLFWwindow* h, double dx, double dy) {
+    Window* window = (Window*)glfwGetWindowUserPointer(h);
+    if (window) input_state_scroll(&window->input, dx, dy);
+}
+
+static void focus_callback(GLFWwindow* h, int focused) {
+    Window* window = (Window*)glfwGetWindowUserPointer(h);
+    if (!window) return;
+    window->focused = focused;
+    window->pending_focus = 1;
+    // Keys held while focus is lost never get a release event
+    if (!focused) {
+        for (int k = 0; k <= GLFW_KEY_LAST; k++) {
+            if (window->input.keys[k] & INPUT_DOWN) input_state_key(&window->input, k, GLFW_RELEASE);
+        }
+        for (int b = 0; b <= GLFW_MOUSE_BUTTON_LAST; b++) {
+            if (window->input.mouse[b] & INPUT_DOWN) input_state_mouse(&window->input, b, GLFW_RELEASE);
+        }
+    }
+}
+
 static void error_callback(int error, const char* description) {
-    fprintf(stderr, "GLFW Error %d: %s\n", error, description);
+    PB_LOG_WARN("GLFW", "%d: %s", error, description);
+}
+
+static int g_glfw_initialized = 0;
+
+// GLFW stays initialized after the last window is destroyed: re-initializing
+// it in the same process is not reliable on every platform (e.g. the Wayland
+// libdecor GTK plugin hangs). It is terminated once, by window_shutdown_platform,
+// when the Lua state is closed.
+
+void window_shutdown_platform(void) {
+    if (g_glfw_initialized && g_window_count == 0) {
+        glfwTerminate();
+        g_glfw_initialized = 0;
+        gl_ctx_set_current(0, 0);
+    }
 }
 
 Window* window_create(int width, int height, const char* title) {
-    Window* window = (Window*)malloc(sizeof(Window));
+    Window* window = (Window*)calloc(1, sizeof(Window));
     if (!window) {
-        fprintf(stderr, "Failed to allocate memory for window\n");
+        PB_LOG_ERROR("Window", "out of memory");
         return NULL;
     }
     
@@ -62,10 +141,13 @@ Window* window_create(int width, int height, const char* title) {
     try_preload_glfw();
 #endif
 
-    if (!glfwInit()) {
-        fprintf(stderr, "Failed to initialize GLFW\n");
-        free(window);
-        return NULL;
+    if (!g_glfw_initialized) {
+        if (!glfwInit()) {
+            PB_LOG_ERROR("Window", "failed to initialize GLFW");
+            free(window);
+            return NULL;
+        }
+        g_glfw_initialized = 1;
     }
     
     // OpenGL version 3.3 Core Profile
@@ -78,17 +160,18 @@ Window* window_create(int width, int height, const char* title) {
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
     #endif
     
-    window->handle = glfwCreateWindow(width, height, title, NULL, NULL);
+    // Share textures/buffers/programs with an existing window, if any
+    Window* share = g_current ? g_current : g_windows;
+    window->handle = glfwCreateWindow(width, height, title, NULL, share ? share->handle : NULL);
     if (!window->handle) {
-        fprintf(stderr, "Failed to create GLFW window\n");
-        glfwTerminate();
+        PB_LOG_ERROR("Window", "failed to create window (OpenGL 3.3 core required)");
         free(window);
         return NULL;
     }
     
     window->width = width;
     window->height = height;
-    window->title = NULL;  // Set via window_set_title below
+    window->title = NULL;  // Set below
     window->is_fullscreen = 0;
     window->windowed_x = 0;
     window->windowed_y = 0;
@@ -96,21 +179,40 @@ Window* window_create(int width, int height, const char* title) {
     window->windowed_h = height;
     window->resize_callback = NULL;
     window->resize_user_data = NULL;
+    window->context_id = gl_ctx_new_context_id();
+    window->group_id = share ? share->group_id : gl_ctx_new_group_id();
     
     // Store window pointer for callbacks
     glfwSetWindowUserPointer(window->handle, window);
-    
-    glfwMakeContextCurrent(window->handle);
     glfwSetFramebufferSizeCallback(window->handle, framebuffer_size_callback);
+    glfwSetKeyCallback(window->handle, key_callback);
+    glfwSetCharCallback(window->handle, char_callback);
+    glfwSetMouseButtonCallback(window->handle, mouse_button_callback);
+    glfwSetScrollCallback(window->handle, scroll_callback);
+    glfwSetCursorPosCallback(window->handle, cursor_pos_callback);
+    glfwSetWindowFocusCallback(window->handle, focus_callback);
+    memset(&window->input, 0, sizeof(window->input));
+    window->pending_resize = 0;
+    window->pending_focus = 0;
+    window->focused = glfwGetWindowAttrib(window->handle, GLFW_FOCUSED);
+
+    Window* previous = g_current;
+    glfwMakeContextCurrent(window->handle);
     
     // Load OpenGL function pointers with GLAD
     if (!gladLoaderLoadGL()) {
-        fprintf(stderr, "Failed to initialize GLAD\n");
+        PB_LOG_ERROR("Window", "failed to load OpenGL functions (GLAD)");
         glfwDestroyWindow(window->handle);
-        glfwTerminate();
         free(window);
+        set_current(previous);
         return NULL;
     }
+
+    // Register the window and make it current
+    window->next = g_windows;
+    g_windows = window;
+    g_window_count++;
+    set_current(window);
     
     // Enable VSync by default
     glfwSwapInterval(1);
@@ -121,24 +223,59 @@ Window* window_create(int width, int height, const char* title) {
     // Store a copy of the title string (caller's string may be freed)
     window->title = strdup(title);
 
-    printf("OpenGL %s\n", glGetString(GL_VERSION));
-    printf("GLSL %s\n", glGetString(GL_SHADING_LANGUAGE_VERSION));
-    printf("Renderer: %s\n", glGetString(GL_RENDERER));
+    PB_LOG_INFO("Window", "OpenGL %s | GLSL %s | %s",
+                (const char*)glGetString(GL_VERSION),
+                (const char*)glGetString(GL_SHADING_LANGUAGE_VERSION),
+                (const char*)glGetString(GL_RENDERER));
     
     return window;
 }
 
 void window_destroy(Window* window) {
-    if (window) {
-        if (window->handle) {
-            glfwDestroyWindow(window->handle);
-            window->handle = NULL;
-        }
-        free((void*)window->title);
-        window->title = NULL;
-        free(window);
+    if (!window) return;
+
+    Window* previous = g_current;
+
+    if (window->handle) {
+        // Free this context's GL objects while it is still current
+        set_current(window);
+        gl_ctx_release_context(window->context_id);
+        glfwMakeContextCurrent(NULL);
+        glfwDestroyWindow(window->handle);
+        window->handle = NULL;
     }
-    glfwTerminate();
+
+    // Unlink from the live list
+    for (Window** it = &g_windows; *it; it = &(*it)->next) {
+        if (*it == window) {
+            *it = window->next;
+            g_window_count--;
+            break;
+        }
+    }
+
+    // Restore the previously current window, or fall back to another live one
+    if (previous == window) previous = g_windows;
+    g_current = NULL;
+    set_current(previous);
+
+    free((void*)window->title);
+    window->title = NULL;
+    free(window);
+}
+
+void window_make_current(Window* window) {
+    if (window && window->handle) {
+        set_current(window);
+    }
+}
+
+Window* window_get_current(void) {
+    return g_current;
+}
+
+int window_count(void) {
+    return g_window_count;
 }
 
 int window_should_close(Window* window) {
@@ -147,7 +284,47 @@ int window_should_close(Window* window) {
 
 void window_poll_events(Window* window) {
     (void)window;
+    for (Window* w = g_windows; w; w = w->next) {
+        input_state_begin_frame(&w->input);
+    }
     glfwPollEvents();
+    input_gamepads_update();
+}
+
+Window* window_list(void) {
+    return g_windows;
+}
+
+void window_inject_key(Window* window, int key, int action) {
+    if (window) input_state_key(&window->input, key, action);
+}
+
+void window_inject_mouse_button(Window* window, int button, int action) {
+    if (window) input_state_mouse(&window->input, button, action);
+}
+
+void window_inject_mouse_position(Window* window, double x, double y) {
+    if (window) input_state_mouse_move(&window->input, x, y);
+}
+
+void window_get_mouse_position(Window* window, double* x, double* y) {
+    *x = 0;
+    *y = 0;
+    if (!window || !window->handle) return;
+    if (window->input.has_mouse_pos) {
+        *x = window->input.mouse_x;
+        *y = window->input.mouse_y;
+    } else {
+        glfwGetCursorPos(window->handle, x, y);
+    }
+}
+
+void window_inject_scroll(Window* window, double dx, double dy) {
+    if (window) input_state_scroll(&window->input, dx, dy);
+}
+
+void window_inject_char(Window* window, unsigned int codepoint) {
+    if (window) input_state_char(&window->input, codepoint);
 }
 
 void window_swap_buffers(Window* window) {
@@ -240,4 +417,8 @@ int window_is_focused(Window* window) {
 
 void window_set_resizable(Window* window, int resizable) {
     glfwSetWindowAttrib(window->handle, GLFW_RESIZABLE, resizable ? GLFW_TRUE : GLFW_FALSE);
+}
+
+void window_inject_text(Window* window, const char* utf8, size_t len) {
+    if (window) input_state_text(&window->input, utf8, len);
 }

@@ -19,10 +19,11 @@ static int l_shader_create(lua_State* L) {
     const char* vertex_src = luaL_checkstring(L, arg);
     const char* fragment_src = luaL_checkstring(L, arg + 1);
 
-    Shader* shader = shader_create(vertex_src, fragment_src);
+    char err[2048];
+    Shader* shader = shader_create(vertex_src, fragment_src, err, sizeof(err));
     if (!shader) {
         lua_pushnil(L);
-        lua_pushstring(L, "Failed to compile/link shader program");
+        lua_pushstring(L, err[0] ? err : "Failed to compile/link shader program");
         return 2;
     }
 
@@ -43,10 +44,11 @@ static int l_shader_load(lua_State* L) {
     const char* vertex_path = luaL_checkstring(L, arg);
     const char* fragment_path = luaL_checkstring(L, arg + 1);
 
-    Shader* shader = shader_load(vertex_path, fragment_path);
+    char err[2048];
+    Shader* shader = shader_load(vertex_path, fragment_path, err, sizeof(err));
     if (!shader) {
         lua_pushnil(L);
-        lua_pushstring(L, "Failed to load/compile shader from files");
+        lua_pushstring(L, err[0] ? err : "Failed to load/compile shader from files");
         return 2;
     }
 
@@ -56,6 +58,41 @@ static int l_shader_load(lua_State* L) {
     luaL_getmetatable(L, SHADER_METATABLE);
     lua_setmetatable(L, -2);
 
+    return 1;
+}
+
+// shader:reload() -> true | nil, err
+// Rebuilds a shader made with shader.load from its files. On a compile error
+// the previous program stays in use.
+static int l_shader_reload(lua_State* L) {
+    Shader** s = check_shader(L, 1);
+    char err[2048];
+    if (!*s) {
+        lua_pushnil(L);
+        lua_pushstring(L, "shader was destroyed");
+        return 2;
+    }
+    if (!shader_reload(*s, err, sizeof(err))) {
+        lua_pushnil(L);
+        lua_pushstring(L, err);
+        return 2;
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// shader:reload_if_changed() -> true (reloaded) | false (unchanged) | nil, err
+// Cheap enough to call every frame during development.
+static int l_shader_reload_if_changed(lua_State* L) {
+    Shader** s = check_shader(L, 1);
+    char err[2048];
+    int r = *s ? shader_reload_if_changed(*s, err, sizeof(err)) : 0;
+    if (r < 0) {
+        lua_pushnil(L);
+        lua_pushstring(L, err);
+        return 2;
+    }
+    lua_pushboolean(L, r);
     return 1;
 }
 
@@ -152,7 +189,7 @@ static int l_shader_set_mat4(lua_State* L) {
 // shader:get_id() -> integer (the GL program ID)
 static int l_shader_get_id(lua_State* L) {
     Shader** s = check_shader(L, 1);
-    if (!*s || !(*s)->valid) {
+    if (!shader_is_valid(*s)) {
         lua_pushinteger(L, 0);
     } else {
         lua_pushinteger(L, (lua_Integer)(*s)->program);
@@ -163,7 +200,7 @@ static int l_shader_get_id(lua_State* L) {
 // shader:is_valid() -> boolean
 static int l_shader_is_valid(lua_State* L) {
     Shader** s = check_shader(L, 1);
-    lua_pushboolean(L, *s && (*s)->valid);
+    lua_pushboolean(L, shader_is_valid(*s));
     return 1;
 }
 
@@ -190,6 +227,8 @@ static int l_shader_gc(lua_State* L) {
 // Metatable methods (instance methods)
 static const luaL_Reg shader_methods[] = {
     {"use",       l_shader_use},
+    {"reload",    l_shader_reload},
+    {"reload_if_changed", l_shader_reload_if_changed},
     {"unuse",     l_shader_unuse},
     {"set_int",   l_shader_set_int},
     {"set_float", l_shader_set_float},

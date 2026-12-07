@@ -7,7 +7,39 @@ on:
     branches: [ master ]
 
 jobs:
-  build-and-test:
+  # Full suite (including rendering tests read back from the framebuffer)
+  # under Xvfb, against each supported Lua version built from source.
+  linux:
+    name: Linux / Lua ${{ matrix.lua }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lua: [ "5.4.8", "5.5.1" ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libglfw3-dev libgl1-mesa-dev xvfb fonts-dejavu-core
+
+      - name: Build Lua ${{ matrix.lua }}
+        run: |
+          curl -fsSL "https://www.lua.org/ftp/lua-${{ matrix.lua }}.tar.gz" | tar xz
+          make -C "lua-${{ matrix.lua }}" linux
+          make -C "lua-${{ matrix.lua }}" install INSTALL_TOP="$HOME/lua"
+          "$HOME/lua/bin/lua" -v
+
+      - name: Build module (warnings are errors)
+        run: make EXTRA_CFLAGS=-Werror LUA_CFLAGS="-I$HOME/lua/include"
+
+      - name: Run tests under Xvfb
+        run: xvfb-run -a -s "-screen 0 1024x768x24" make test LUA="$HOME/lua/bin/lua" LUA_CFLAGS="-I$HOME/lua/include"
+
+  # The development rockspec must build and load (catches missing sources).
+  rockspec:
+    name: LuaRocks (scm rockspec)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,12 +47,57 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config git lua5.4 liblua5.4-dev libgl1-mesa-dev libglu1-mesa-dev libglfw3-dev xvfb
+          sudo apt-get install -y build-essential lua5.4 liblua5.4-dev luarocks libglfw3-dev libgl1-mesa-dev xvfb
 
-      - name: Build and run tests under Xvfb
-        env:
-          DISPLAY: :99
+      - name: luarocks make
+        run: luarocks --lua-version 5.4 make --tree "$HOME/rocks" rockspecs/pudimbasicsgl-scm-1.rockspec
+
+      - name: Load installed rock
         run: |
-          Xvfb :99 -screen 0 1024x768x24 &
-          sleep 0.5
-          make test
+          export LUA_CPATH="$HOME/rocks/lib/lua/5.4/?.so"
+          xvfb-run -a lua5.4 -e 'local pb = require("PudimBasicsGl"); local w = assert(pb.window.create(64, 64, "rock")); assert(pb.renderer.init()); pb.window.destroy(w); print("rock OK")'
+
+  # Windows has no usable OpenGL 3.3 on CI runners: build, load the module and
+  # run the tests that need no window.
+  windows:
+    name: Windows (MSYS2 / MinGW64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-glfw
+            mingw-w64-x86_64-lua
+
+      - name: Build module
+        run: make
+
+      - name: Run headless tests
+        run: PB_TEST_NO_WINDOW=1 make test
+
+  # macOS support is new and not yet verified on real hardware: build, load
+  # and run the headless tests, without failing the workflow.
+  macos:
+    name: macOS (experimental)
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install glfw lua pkgconf
+
+      - name: Build module
+        run: make
+
+      - name: Run headless tests
+        run: PB_TEST_NO_WINDOW=1 make test

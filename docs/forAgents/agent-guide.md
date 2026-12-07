@@ -9,7 +9,8 @@
 | Language | Lua 5.4+ |
 | Install | `luarocks install pudimbasicsgl` |
 | Require | `local pb = require("PudimBasicsGl")` |
-| Platform | Linux, Windows (MinGW/MSYS2) |
+| Platform | Linux, Windows (MinGW/MSYS2), macOS (experimental) |
+| Version | `pb.VERSION` (e.g. `"1.2.0"`) |
 | Graphics API | OpenGL 3.3 Core |
 | License | MIT |
 | Repository | https://github.com/pessoa736/PudimBasicsOpenGL |
@@ -100,12 +101,12 @@ pb.window.is_focused(win)          --> boolean
 pb.window.set_resizable(win, true)
 ```
 
-**Important:** Only one window should be active. The most recently created window is the "active window" used by input and UI modules.
+**Current window:** drawing, input and UI always target the *current* window: the most recently created one, or the one passed to `pb.window.make_current(win)` (`pb.window.is_current(win)` checks it). Several windows may coexist and share textures, fonts and shaders. Windows can be destroyed and recreated; when every window is gone, textures/shaders become invalid (`tex:is_valid() == false`, drawing them is a no-op) while fonts rebuild themselves in the next window. Use `pb.window.get_framebuffer_size(win)` for exact pixels on HiDPI screens.
 
 ### 3.2 `pb.renderer` — Primitives & State
 
 ```lua
-pb.renderer.init()                          -- call AFTER window.create
+pb.renderer.init()                          -- optional, AFTER window.create; returns true or nil, err
 pb.renderer.clear(r, g, b, a)              -- clear screen (floats 0.0-1.0)
 pb.renderer.begin(screen_w, screen_h)      -- start rendering batch
 pb.renderer.finish()                        -- end batch + flush
@@ -121,12 +122,34 @@ pb.renderer.circle_filled(cx, cy, radius, color)         -- filled
 pb.renderer.triangle(x1,y1, x2,y2, x3,y3, color)        -- outline
 pb.renderer.triangle_filled(x1,y1, x2,y2, x3,y3, color) -- filled
 pb.renderer.rect_gradient(x, y, w, h, top_color, bottom_color)
+pb.renderer.rect_rounded(x, y, w, h, radius, color)          -- outline
+pb.renderer.rect_rounded_filled(x, y, w, h, radius, color)
+pb.renderer.arc(cx, cy, radius, start_deg, end_deg, color)   -- 0° = +x, clockwise (y down)
+pb.renderer.arc_filled(cx, cy, radius, start_deg, end_deg, color) -- pie slice
+-- Point lists: flat {x1,y1, x2,y2, ...} or nested {{x,y}, ...}
+pb.renderer.polyline(points, color)          -- open
+pb.renderer.polygon(points, color)           -- closed outline
+pb.renderer.polygon_filled(points, color)    -- convex or concave (no self-intersections)
+
+-- Blend modes (apply to primitives, textures and text; pending draws flushed on change)
+pb.renderer.set_blend_mode("add")   -- "alpha" (default) | "add" | "multiply" | "premultiplied" | "none"
+pb.renderer.get_blend_mode()        --> string
+
+-- Render targets: draw into a texture made with pb.texture.create_target
+local canvas = pb.texture.create_target(320, 180)
+pb.renderer.set_target(canvas)      --> true | nil, err  (viewport/projection follow the target)
+pb.renderer.clear(0, 0, 0, 0)
+-- ...draw...
+pb.renderer.set_target(nil)         -- back to the window (finish() also does this)
+canvas:draw(0, 0, w, h)
+pb.renderer.get_target()            --> texture | nil
 
 -- Settings
-pb.renderer.set_point_size(size)
-pb.renderer.set_line_width(width)
+pb.renderer.set_point_size(size)           -- get_point_size()
+pb.renderer.set_line_width(width)          -- any width (drawn as triangles); get_line_width()
+-- all coordinates/sizes accept fractional values (sub-pixel)
 pb.renderer.set_viewport(x, y, w, h)
-pb.renderer.enable_blend(true)
+pb.renderer.enable_blend(true)              -- = set_blend_mode("alpha"); false = "none"
 pb.renderer.enable_depth_test(false)      -- disabled by default for 2D
 
 -- Color helpers
@@ -167,6 +190,7 @@ pb.renderer.colors.LIGHT_GRAY
 local tex, err = pb.texture.load("sprite.png")                    -- PNG, JPG, BMP, TGA
 local tex = pb.texture.load_with_colorkey("sprite.bmp", 255, 0, 255) -- chroma key (magenta → transparent)
 local tex = pb.texture.create(64, 64)                              -- blank texture
+local rt  = pb.texture.create_target(320, 180)                     -- render target (renderer.set_target)
 pb.texture.flush()                                                 -- manual flush (rarely needed)
 
 -- Object methods (use colon syntax)
@@ -180,17 +204,45 @@ tex:draw_region_ex(x, y, w, h, sx, sy, sw, sh, angle, ox, oy, r, g, b, a)
 local w, h = tex:get_size()
 local w = tex:get_width()
 local h = tex:get_height()
+tex:set_filter("nearest")                         -- "nearest" (pixel art) | "linear" (smooth)
+tex:set_wrap("repeat")                            -- "clamp" (default) | "repeat" | "mirror"
+tex:draw_quad({x1,y1, x2,y2, x3,y3, x4,y4}, {u1,v1, u2,v2, u3,v3, u4,v4}, r, g, b, a) -- any quad/UVs
+tex:is_target()                                   --> boolean
+tex:is_valid()                                    --> false after destroy / window gone
 tex:destroy()
 ```
 
 **Error handling:** `load()` returns `nil, error_string` on failure — never throws.
 
-### 3.4 `pb.input` — Keyboard & Mouse
+### 3.4 `pb.input` — Keyboard, Mouse & Gamepads
+
+A **frame** is the time between two `pb.window.poll_events()` calls: call it
+exactly once per frame, or the `just_*`, scroll and text states are wrong.
 
 ```lua
 -- Keyboard
 pb.input.is_key_pressed(pb.input.KEY_W)      --> boolean (held down)
 pb.input.is_key_released(pb.input.KEY_W)     --> boolean (not held)
+pb.input.is_key_just_pressed(pb.input.KEY_SPACE)   --> true only in the frame it went down (jump, menus)
+pb.input.is_key_just_released(pb.input.KEY_SPACE)
+pb.input.is_key_repeated(pb.input.KEY_DOWN)  --> went down or OS auto-repeat this frame
+local typed = pb.input.get_text()            --> UTF-8 typed this frame ("" if none)
+local dx, dy = pb.input.get_scroll()         --> wheel this frame (dy > 0 = up)
+pb.input.is_mouse_button_just_pressed(pb.input.MOUSE_LEFT)
+pb.input.is_mouse_button_just_released(pb.input.MOUSE_LEFT)
+
+-- Gamepads (ids start at 1; functions are safe when nothing is connected)
+for _, id in ipairs(pb.input.get_gamepads()) do print(id, pb.input.get_gamepad_name(id)) end
+local ax = pb.input.get_gamepad_axis(1, pb.input.GAMEPAD_AXIS_LEFT_X)   -- -1..1
+pb.input.is_gamepad_button_pressed(1, pb.input.GAMEPAD_A)
+pb.input.is_gamepad_button_just_pressed(1, pb.input.GAMEPAD_START)
+
+-- Simulated input (tests / replays): acts on the current window, until the next poll_events
+pb.input.inject_key(pb.input.KEY_A, true)            -- true/false or "press"/"release"/"repeat"
+pb.input.inject_mouse_position(100, 50)
+pb.input.inject_mouse_button(pb.input.MOUSE_LEFT, true)
+pb.input.inject_scroll(0, 1)
+pb.input.inject_text("olá")
 
 -- Mouse
 local mx, my = pb.input.get_mouse_position()
@@ -206,10 +258,14 @@ pb.input.set_cursor_locked(true)   -- FPS-style
 -- pb.input.KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT
 -- pb.input.KEY_LEFT_SHIFT, KEY_RIGHT_SHIFT, KEY_LEFT_CTRL, KEY_RIGHT_CTRL
 -- pb.input.KEY_LEFT_ALT, KEY_RIGHT_ALT
--- pb.input.KEY_F1 through KEY_F12
+-- pb.input.KEY_F1 through KEY_F12, KEY_DELETE, KEY_INSERT, KEY_HOME, KEY_END,
+-- KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_KP_ENTER, KEY_LEFT_SUPER, KEY_RIGHT_SUPER
 
 -- Mouse constants:
--- pb.input.MOUSE_LEFT, MOUSE_RIGHT, MOUSE_MIDDLE
+-- pb.input.MOUSE_LEFT, MOUSE_RIGHT, MOUSE_MIDDLE, MOUSE_4, MOUSE_5
+-- Gamepad: GAMEPAD_A/B/X/Y (CROSS/CIRCLE/SQUARE/TRIANGLE), GAMEPAD_LEFT_BUMPER, _RIGHT_BUMPER,
+-- GAMEPAD_BACK/START/GUIDE, GAMEPAD_LEFT_THUMB/RIGHT_THUMB, GAMEPAD_DPAD_UP/RIGHT/DOWN/LEFT,
+-- GAMEPAD_AXIS_LEFT_X/LEFT_Y/RIGHT_X/RIGHT_Y/LEFT_TRIGGER/RIGHT_TRIGGER
 ```
 
 ### 3.5 `pb.audio` — Sound Playback
@@ -217,6 +273,8 @@ pb.input.set_cursor_locked(true)   -- FPS-style
 ```lua
 -- Module functions
 local snd, err = pb.audio.load("music.mp3")       -- WAV, MP3, FLAC
+local music = pb.audio.new_group()                 -- volume group: set_volume/get_volume/pause/resume/is_paused/destroy
+local song = pb.audio.load("theme.mp3", { stream = true, group = music })  -- stream long files
 pb.audio.set_master_volume(0.5)                    -- 0.0 to 2.0
 pb.audio.get_master_volume()                       --> number
 pb.audio.shutdown()                                -- cleanup engine
@@ -233,6 +291,10 @@ snd:set_volume(0.8)        -- 0.0 to 1.0
 snd:get_volume()           --> number
 snd:set_pitch(1.5)         -- 1.0 = normal, 0.5 = slow, 2.0 = fast
 snd:get_pitch()            --> number
+snd:set_pan(-1)            -- -1 left .. 0 center .. 1 right; get_pan()
+snd:get_duration()         --> seconds
+snd:get_position()         --> seconds
+snd:seek(12.5)             --> boolean
 snd:destroy()
 ```
 
@@ -244,7 +306,7 @@ local font, err = pb.text.load("font.ttf", 32)   -- size in pixels (default 24)
 pb.text.flush()                                    -- manual flush (rarely needed)
 
 -- Object methods
-font:draw("Hello World", x, y, 1.0, 1.0, 1.0)          -- r, g, b args
+font:draw("Olá, ação!", x, y, 1.0, 1.0, 1.0)            -- UTF-8: Latin accents, €, dashes, quotes; others → "?"
 font:draw("Hello World", x, y, pb.renderer.colors.RED)  -- or Color table
 local tw, th = font:measure("Hello World")               -- get text bounds
 font:set_size(48)                                         -- re-rasterize at new size
@@ -260,7 +322,7 @@ pb.time.update()     -- call ONCE per frame at top of loop
 pb.time.delta()      --> number (seconds since last frame)
 pb.time.get()        --> number (total seconds since init)
 pb.time.fps()        --> number (current frames per second)
-pb.time.sleep(0.016) -- busy-wait sleep (seconds)
+pb.time.sleep(0.016) -- real sleep (seconds); works before a window exists
 ```
 
 ### 3.8 `pb.camera` — 2D Camera
@@ -290,7 +352,10 @@ local shd = pb.shader.create(vertex_src, fragment_src)
 -- Or load from files
 local shd = pb.shader.load("vert.glsl", "frag.glsl")
 
--- Use
+-- Use: until unuse(), primitives and textures are drawn with this shader
+-- (text keeps the built-in one). Primitive attributes: 0 aPos (vec2, pixels),
+-- 1 aColor (vec4); texture attributes: 0 aPos, 1 aTexCoord, 2 aColor.
+-- Uniforms `projection`, `pointSize`, `textureSampler` are filled in if declared.
 shd:use()
 shd:set_int("uTexture", 0)
 shd:set_float("uTime", pb.time.get())
@@ -298,10 +363,12 @@ shd:set_vec2("uResolution", 800, 600)
 shd:set_vec3("uColor", 1.0, 0.5, 0.0)
 shd:set_vec4("uRect", 0, 0, 800, 600)
 shd:set_mat4("uProjection", {m1, m2, ... m16})   -- 16 floats, column-major
--- draw geometry...
+pb.renderer.rect_filled(0, 0, 800, 600, 1, 1, 1, 1)  -- drawn with shd
 shd:unuse()
-pb.shader.unuse()       -- global unbind (equivalent)
+pb.shader.unuse()       -- back to built-in shaders (equivalent)
 
+shd:reload()            --> true | nil, err   (shader.load only; keeps the old program on error)
+shd:reload_if_changed() --> true (rebuilt) | false (unchanged) | nil, err — cheap, call every frame in dev
 shd:get_id()            --> OpenGL program ID
 shd:is_valid()          --> boolean
 shd:destroy()
@@ -343,6 +410,14 @@ pb.math.HALF_PI   -- 1.57079... (π/2)
 local files = pb.studio.list_dir("./assets")           --> {"file1.png", "file2.lua", ...}
 local mtime = pb.studio.get_file_modified_time("f.lua") --> number (timestamp)
 local ok = pb.studio.copy_file("src.txt", "dst.txt")   --> boolean
+pb.studio.make_dir("saves/slot1")                      --> true | nil, err (creates parents)
+local exists, kind = pb.studio.exists("saves")         --> true, "directory"
+
+-- Hot reload: watch files/dirs (one level deep), poll each frame
+local watcher = pb.studio.watch({ ".", "shaders" })
+for _, path in ipairs(watcher:poll()) do                -- changed/added/removed since last poll
+    if path:match("%.lua$") then package.loaded.game = nil; game = require("game") end
+end
 ```
 
 ### 3.12 `pb.ui` — Immediate-Mode GUI
@@ -368,12 +443,41 @@ pb.ui.end_frame()
 pb.renderer.end_ui()
 ```
 
+New widgets, layouts, focus and themes. Every widget also takes **one options
+table**, and coordinates may be omitted inside a layout:
+
+```lua
+local cx, cy, cw = pb.ui.panel("Settings", 20, 20, 280, 260)   -- returns the content area
+pb.ui.begin_layout(cx, cy, cw)                                  -- column (default)
+volume = pb.ui.slider{ id = "vol", label = "Volume", value = volume, min = 0, max = 1 }
+muted  = pb.ui.checkbox{ id = "mute", label = "Mute", checked = muted }
+local submitted
+name, _, submitted = pb.ui.text_input{ id = "name", text = name, placeholder = "Name" }
+pb.ui.begin_layout(nil, nil, nil, { direction = "row", columns = 2 })  -- nested row
+if pb.ui.button("ok", "OK") then apply() end
+if pb.ui.button("cancel", "Cancel") then close() end
+pb.ui.end_layout()
+pb.ui.end_layout()
+
+-- positional forms also exist:
+checked = pb.ui.checkbox("id", "Label", checked, x, y, size)
+text, changed, submitted = pb.ui.text_input("id", text, x, y, w, h)
+
+pb.ui.get_focus()        --> id | nil   (Tab/Shift+Tab move focus; Enter/Space activate; arrows move sliders; Esc clears)
+pb.ui.set_focus("name")  -- or nil
+pb.ui.wants_keyboard()   --> true while a text input is focused: skip game key handling then
+pb.ui.set_theme{ button = {0.8, 0.3, 0.4}, accent = {1, 0.8, 0.2}, corner_radius = 6 }  -- nil resets
+pb.ui.get_theme()        --> full table
+```
+
 **Critical rules for UI:**
 - `set_font()` must be called **before** the first `begin_frame()`.
 - Buttons return `true` on the frame they are clicked.
 - Sliders return the (possibly updated) value every frame.
 - IDs (first arg of button/slider) must be unique strings.
 - Always wrap in `begin_ui()`/`end_ui()` for correct screen-space rendering.
+- Call `pb.window.poll_events()` once per frame: the UI reads clicks and keys from that frame's input.
+- A widget without coordinates outside `begin_layout`/`end_layout` raises an error.
 
 ## 4. Critical Rules for Correct Code
 
@@ -560,6 +664,14 @@ music:set_volume(vol)
 | Forget `pb.window.poll_events()` | Window freezes / stops responding | Call every frame |
 | `pb.window.swap_buffers()` without arg | Needs the window handle | `pb.window.swap_buffers(win)` |
 | `v[1]` for vector x component | Vectors use named fields | `v.x`, `v.y`, `v.z`, `v.w` |
+| `poll_events()` twice per frame, or skipping it | `just_pressed`, scroll, text and UI clicks are per poll | Exactly once per frame |
+| Polling `is_key_pressed` for a jump/menu toggle | Fires every frame while held | `is_key_just_pressed` |
+| Building text from key codes | Ignores layout, shift, accents | `pb.input.get_text()` or `pb.ui.text_input` |
+| `pb.ui.button("id", "OK")` outside a layout | No position to put it | Pass x, y or wrap in `begin_layout`/`end_layout` |
+| Drawing to a render target and never calling `set_target(nil)` | Later draws go to the texture | `set_target(nil)` (or `finish()` resets it) |
+
+**Scaffolding:** `pbgl new mygame && pbgl run mygame` creates a project whose
+`game.lua` (`load`/`update(dt)`/`draw(w, h)`) is reloaded on save.
 
 ## 7. LSP Type Annotations
 

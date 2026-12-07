@@ -1,0 +1,82 @@
+name: Release
+
+# Runs when a version tag is pushed (prepare it with scripts/new_release.lua):
+#   git tag v1.1.0-1 && git push origin v1.1.0-1
+#
+# Builds and tests the tagged code, packs the source rock, creates a GitHub
+# release with the changelog notes, and uploads the rockspec to LuaRocks when
+# the LUAROCKS_API_KEY repository secret is configured.
+
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          SEMVER="${VERSION%-*}"
+          ROCKSPEC="rockspecs/pudimbasicsgl-${VERSION}.rockspec"
+          if [ ! -f "$ROCKSPEC" ]; then
+            echo "::error::$ROCKSPEC not found. Run: lua scripts/new_release.lua $VERSION"
+            exit 1
+          fi
+          grep -q "version = \"${VERSION}\"" "$ROCKSPEC" || { echo "::error::version mismatch in $ROCKSPEC"; exit 1; }
+          {
+            echo "VERSION=$VERSION"
+            echo "SEMVER=$SEMVER"
+            echo "ROCKSPEC=$ROCKSPEC"
+          } >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config lua5.4 liblua5.4-dev luarocks libglfw3-dev libgl1-mesa-dev xvfb fonts-dejavu-core
+
+      - name: Lint rockspec
+        run: luarocks --lua-version 5.4 lint "$ROCKSPEC"
+
+      - name: Build and test
+        run: |
+          make EXTRA_CFLAGS=-Werror LUA_VERSION=5.4
+          xvfb-run -a -s "-screen 0 1024x768x24" make test LUA=lua5.4 LUA_VERSION=5.4
+
+      - name: Build the rockspec
+        run: luarocks --lua-version 5.4 make --tree "$HOME/rocks" "$ROCKSPEC"
+
+      - name: Pack source rock
+        run: luarocks --lua-version 5.4 pack "$ROCKSPEC"
+
+      - name: Extract release notes
+        run: |
+          awk -v v="$SEMVER" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md || echo "See CHANGELOG.md" > release-notes.md
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" pudimbasicsgl-*.src.rock "$ROCKSPEC" \
+            --title "PudimBasicsGl $VERSION" --notes-file release-notes.md
+
+      - name: Upload to LuaRocks
+        env:
+          LUAROCKS_API_KEY: ${{ secrets.LUAROCKS_API_KEY }}
+        run: |
+          if [ -z "$LUAROCKS_API_KEY" ]; then
+            echo "::warning::LUAROCKS_API_KEY secret not set: skipping upload. Upload manually with: luarocks upload $ROCKSPEC"
+            exit 0
+          fi
+          luarocks --lua-version 5.4 upload "$ROCKSPEC" --api-key="$LUAROCKS_API_KEY"

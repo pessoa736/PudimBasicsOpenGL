@@ -20,16 +20,22 @@ pb.renderer.init()
 
 -- ─── Shader sources ─────────────────────────────────────────────────────────
 
--- Simple passthrough vertex shader
+-- Vertex shader for primitives drawn while the shader is active.
+-- The renderer sends pixel positions in `aPos` (location 0) and the vertex
+-- color in `aColor` (location 1), and fills `projection` automatically.
 local vertex_src = [[
 #version 330 core
 layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec4 aColor;
+
+uniform mat4 projection;
+uniform vec2 uResolution;
 
 out vec2 fragCoord;
 
 void main() {
-    fragCoord = aPos * 0.5 + 0.5;   // map [-1,1] → [0,1]
-    gl_Position = vec4(aPos, 0.0, 1.0);
+    fragCoord = aPos / uResolution;   // pixels → [0,1]
+    gl_Position = projection * vec4(aPos, 0.0, 1.0);
 }
 ]]
 
@@ -125,11 +131,10 @@ while not pb.window.should_close(window) do
     shader:set_vec3("uColor2", color2[1], color2[2], color2[3])
 
     -- Draw a full-screen quad using the renderer's primitives
-    -- (the shader overrides the default vertex/fragment pipeline)
+    -- (while active, the shader replaces the built-in one)
     pb.renderer.rect_filled(0, 0, w, h, 1, 1, 1, 1)
-    pb.renderer.flush()
 
-    -- Restore the default shader so text/primitives keep working
+    -- Back to the built-in shader (pending geometry is drawn with ours first)
     shader:unuse()
 
     -- Draw some info text with primitives (on top of the shader effect)

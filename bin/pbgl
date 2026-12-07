@@ -1,34 +1,71 @@
 #!/usr/bin/env lua
 -- PudimBasicsGl CLI (pbgl)
+--
+--   pbgl new <name>          create a project from the template
+--   pbgl run [dir|file.lua]  run a project (default: ./main.lua)
+--   pbgl show-examples       copy the demos to ./demos/
+--   pbgl version             print the library version
+--
+-- Works on Linux, macOS and Windows: file operations use PudimBasicsGl.studio
+-- instead of shell commands.
 
--- Get the installation path of examples
-local function get_examples_path()
-    local info = debug.getinfo(1, "S")
-    local script_path = info.source:match("^@(.+)$")
-    if script_path then
-        local package_root = script_path:match("(.+)/bin/pbgl$")
-        if package_root then
-            return package_root .. "/examples"
-        end
+local IS_WINDOWS = package.config:sub(1, 1) == "\\"
+
+-- ── Helpers ──────────────────────────────────────────────────────────────────
+
+local function fail(msg)
+    io.stderr:write("pbgl: " .. msg .. "\n")
+    os.exit(1)
+end
+
+local pb_ok, pb = pcall(require, "PudimBasicsGl")
+local studio = pb_ok and pb.studio or nil
+
+local function need_studio()
+    if not studio then
+        fail("could not load the PudimBasicsGl module: " .. tostring(pb))
     end
-    
+    return studio
+end
+
+-- Directory that contains bin/pbgl (the installed rock or the source tree)
+local function package_root()
+    local source = debug.getinfo(1, "S").source
+    local script = source:match("^@(.+)$")
+    if not script then return nil end
+    script = script:gsub("\\", "/")
+    return script:match("(.+)/bin/[^/]+$")
+end
+
+local function find_dir(name, marker)
+    local root = package_root()
+    local candidates = {}
+    if root then candidates[#candidates + 1] = root .. "/" .. name end
     for path in package.path:gmatch("[^;]+") do
-        local examples_path = path:gsub("%?%.lua$", "pudimbasicsgl/examples")
-        local f = io.open(examples_path .. "/main.lua", "r")
+        candidates[#candidates + 1] = (path:gsub("%?%.lua$", "pudimbasicsgl/" .. name))
+    end
+    for _, dir in ipairs(candidates) do
+        local f = io.open(dir .. "/" .. marker, "r")
         if f then
             f:close()
-            return examples_path
+            return dir
         end
     end
     return nil
 end
 
+local function write_file(path, content)
+    local f, err = io.open(path, "wb")
+    if not f then return fail("could not write " .. path .. ": " .. tostring(err)) end
+    f:write(content)
+    f:close()
+end
+
 local function copy_file(src, dst)
     local input = io.open(src, "rb")
     if not input then return false end
-    local content = input:read("*all")
+    local content = input:read("a")
     input:close()
-    
     local output = io.open(dst, "wb")
     if not output then return false end
     output:write(content)
@@ -36,55 +73,222 @@ local function copy_file(src, dst)
     return true
 end
 
-local function list_files(dir)
-    local files = {}
-    local handle = io.popen('ls -1 "' .. dir .. '" 2>/dev/null')
-    if handle then
-        for file in handle:lines() do
-            table.insert(files, file)
-        end
-        handle:close()
+-- Quote one argument for the platform shell
+local function shell_quote(s)
+    if IS_WINDOWS then
+        return '"' .. s:gsub('"', '\\"') .. '"'
     end
-    return files
+    return "'" .. s:gsub("'", "'\\''") .. "'"
 end
 
--- Commands
-local cmd = arg[1]
+-- The Lua interpreter running this script
+local function lua_interpreter()
+    local i = -1
+    while arg[i - 1] do i = i - 1 end  -- arg[-n] is the interpreter (skip its flags)
+    return arg[i] or "lua"
+end
 
-if cmd == "show-examples" then
-    local examples_path = get_examples_path()
-    if not examples_path then
-        print("Error: Could not find examples directory")
-        os.exit(1)
+-- ── Templates ────────────────────────────────────────────────────────────────
+
+local TEMPLATE_MAIN = [==[
+-- %s: entry point (run with `pbgl run` or `lua main.lua`)
+--
+-- The game itself lives in game.lua. While the game runs, saving game.lua
+-- reloads it without closing the window; errors are shown on screen.
+local pb = require("PudimBasicsGl")
+
+local window = assert(pb.window.create(800, 600, "%s"))
+assert(pb.renderer.init())
+
+local game, load_error
+local function load_game()
+    package.loaded.game = nil
+    local ok, mod = pcall(require, "game")
+    if ok then
+        game, load_error = mod, nil
+        if game.load then game.load(pb, window) end
+        print("game.lua loaded")
+    else
+        load_error = tostring(mod)
+        io.stderr:write(load_error .. "\n")
     end
-    
-    os.execute('mkdir -p demos')
+end
+load_game()
+
+local watcher = pb.studio.watch({ ".", "assets" })
+-- Optional: put a .ttf in assets/ to see error messages on screen
+local font = pb.studio.exists("assets/font.ttf") and pb.text.load("assets/font.ttf", 18) or nil
+
+while not pb.window.should_close(window) do
+    pb.time.update()
+    pb.window.poll_events()
+
+    for _, path in ipairs(watcher:poll()) do
+        if path:match("%%.lua$") then
+            load_game()
+            break
+        end
+    end
+
+    local w, h = pb.window.get_framebuffer_size(window)
+    pb.renderer.clear(0.1, 0.1, 0.12, 1)
+    pb.renderer.begin(w, h)
+    if game and not load_error then
+        local ok, err = pcall(function()
+            if game.update then game.update(pb.time.delta()) end
+            if game.draw then game.draw(w, h) end
+        end)
+        if not ok then load_error = tostring(err); io.stderr:write(load_error .. "\n") end
+    end
+    if load_error then
+        pb.renderer.rect_filled(0, 0, w, 40, 0.6, 0.1, 0.1, 1)
+        if font then font:draw("error (see terminal): fix and save to reload", 10, 10, 1, 1, 1, 1) end
+    end
+    pb.renderer.finish()
+    pb.window.swap_buffers(window)
+end
+
+pb.window.destroy(window)
+]==]
+
+local TEMPLATE_GAME = [==[
+-- game.lua: your game. Saved changes are reloaded while it runs.
+local game = {}
+
+local pb
+local x, y = 100, 100
+local speed = 240
+
+function game.load(lib, window)
+    pb = lib
+end
+
+function game.update(dt)
+    local input = pb.input
+    if input.is_key_pressed(input.KEY_LEFT) or input.is_key_pressed(input.KEY_A) then x = x - speed * dt end
+    if input.is_key_pressed(input.KEY_RIGHT) or input.is_key_pressed(input.KEY_D) then x = x + speed * dt end
+    if input.is_key_pressed(input.KEY_UP) or input.is_key_pressed(input.KEY_W) then y = y - speed * dt end
+    if input.is_key_pressed(input.KEY_DOWN) or input.is_key_pressed(input.KEY_S) then y = y + speed * dt end
+end
+
+function game.draw(width, height)
+    pb.renderer.rect_rounded_filled(x, y, 64, 64, 12, 1.0, 0.75, 0.3, 1)
+end
+
+return game
+]==]
+
+local TEMPLATE_GITIGNORE = "*.log\n"
+
+local function luarc_json()
+    local library = find_dir("library", "PudimBasicsGl.lua")
+    if not library then return nil end
+    return string.format('{\n  "runtime.version": "%s",\n  "workspace.library": [ "%s" ]\n}\n',
+        _VERSION, (library:gsub("\\", "/")))
+end
+
+-- ── Commands ─────────────────────────────────────────────────────────────────
+
+local commands = {}
+
+function commands.new(name)
+    if not name or name == "" then fail("usage: pbgl new <project-name>") end
+    local S = need_studio()
+    local exists, kind = S.exists(name)
+    if exists then
+        if kind ~= "directory" then fail(name .. " already exists and is a file") end
+        local entries = S.list_dir(name) or {}
+        if #entries > 0 then fail(name .. " already exists and is not empty") end
+    end
+    local title = name:gsub("[/\\]+$", ""):match("([^/\\]+)$") or name
+    assert(S.make_dir(name .. "/assets"))
+    write_file(name .. "/main.lua", TEMPLATE_MAIN:format(title, title))
+    write_file(name .. "/game.lua", TEMPLATE_GAME)
+    write_file(name .. "/.gitignore", TEMPLATE_GITIGNORE)
+    local luarc = luarc_json()
+    if luarc then write_file(name .. "/.luarc.json", luarc) end
+
+    print("Created " .. name .. "/")
+    print("  main.lua    window + main loop (reloads game.lua when you save it)")
+    print("  game.lua    your game: load / update / draw")
+    print("  assets/     images, sounds, fonts")
+    if luarc then print("  .luarc.json autocompletion for the Lua language server") end
+    print("\nRun it with:  pbgl run " .. name)
+end
+
+function commands.run(target)
+    target = target or "."
+    local dir, file
+    local S = studio
+    if S and not S.exists(target) then fail(target .. " not found") end
+    local kind = S and select(2, S.exists(target))
+    if kind == "directory" or (not S and not target:match("%.lua$")) then
+        dir, file = target, "main.lua"
+    else
+        dir = target:match("^(.*)[/\\][^/\\]+$") or "."
+        file = target:match("([^/\\]+)$")
+    end
+    if S and not S.exists(dir .. "/" .. file) then
+        fail("no " .. file .. " in " .. dir .. " (create a project with `pbgl new <name>`)")
+    end
+
+    local cd = IS_WINDOWS and "cd /d " or "cd "
+    local cmd = cd .. shell_quote(dir) .. " && " .. shell_quote(lua_interpreter()) .. " " .. shell_quote(file)
+    local ok, how, code = os.execute(cmd)
+    if not ok then os.exit(how == "exit" and code or 1) end
+end
+
+commands["show-examples"] = function()
+    local examples_path = find_dir("examples", "main.lua")
+    if not examples_path then fail("could not find the examples directory") end
+    local S = need_studio()
+    assert(S.make_dir("demos"))
     print("Copying demos to ./demos/\n")
-    
-    local files = list_files(examples_path)
+
     local copied = 0
-    
-    for _, file in ipairs(files) do
-        if file:match("%.lua$") then
+    for _, file in ipairs(S.list_dir(examples_path) or {}) do
+        if file:match("%.lua$") or file:match("%.mp3$") then
             if copy_file(examples_path .. "/" .. file, "demos/" .. file) then
-                print("  ✓ " .. file)
+                print("  + " .. file)
                 copied = copied + 1
             end
         end
     end
-    
-    print(string.format("\nCopied %d demo(s). Run with: lua demos/main.lua", copied))
-else
+    print(string.format("\nCopied %d file(s). Run with: pbgl run demos/main.lua", copied))
+end
+
+function commands.version()
+    if pb_ok then
+        print("PudimBasicsGl " .. tostring(pb.VERSION))
+    else
+        fail("could not load the PudimBasicsGl module: " .. tostring(pb))
+    end
+end
+
+local function help()
     print([[
 PudimBasicsGl - Pudim OpenGL Basics
 
-Usage: pbgl <command>
+Usage: pbgl <command> [arguments]
 
 Commands:
-  show-examples    Copy demo files to ./demos/
-  help             Show this help
+  new <name>        Create a project (main loop + hot-reloaded game.lua)
+  run [dir|file]    Run a project directory (its main.lua) or a Lua file
+  show-examples     Copy the demo files to ./demos/
+  version           Show the installed library version
+  help              Show this help
 
 Example:
-  pbgl show-examples && lua demos/main.lua
+  pbgl new mygame && pbgl run mygame
 ]])
 end
+commands.help = help
+
+local cmd = arg[1]
+local fn = commands[cmd or "help"]
+if not fn then
+    io.stderr:write("pbgl: unknown command '" .. tostring(cmd) .. "'\n\n")
+    help()
+    os.exit(1)
+end
+fn(table.unpack(arg, 2))

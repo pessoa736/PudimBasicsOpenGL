@@ -1,16 +1,19 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb/stb_truetype.h"
+#include "../util/log.h"
 
 #include "text.h"
 #include "camera.h"
 #include "renderer.h"
+#include "gl_context.h"
+#include "ui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
 // Text renderer shader sources (uses texture + color like texture.c)
-static const char* text_vertex_shader_source =
+static const char text_vertex_shader_source[] =
     "#version 330 core\n"
     "layout (location = 0) in vec2 aPos;\n"
     "layout (location = 1) in vec2 aTexCoord;\n"
@@ -24,7 +27,7 @@ static const char* text_vertex_shader_source =
     "    Color = aColor;\n"
     "}\n";
 
-static const char* text_fragment_shader_source =
+static const char text_fragment_shader_source[] =
     "#version 330 core\n"
     "in vec2 TexCoord;\n"
     "in vec4 Color;\n"
@@ -40,131 +43,64 @@ static const char* text_fragment_shader_source =
 #define TEXT_MAX_VERTICES 65536
 #define TEXT_VERTEX_SIZE 8  // x, y, u, v, r, g, b, a
 
+static GlPipeline g_pipeline = {
+    .name = "Text",
+    .vertex_src = text_vertex_shader_source,
+    .fragment_src = text_fragment_shader_source,
+    .texture_uniform = "fontAtlas",
+    .attrib_sizes = {2, 2, 4, 0},
+    .stride_floats = TEXT_VERTEX_SIZE,
+    .buffer_bytes = TEXT_MAX_VERTICES * TEXT_VERTEX_SIZE * sizeof(float),
+    .on_create = NULL,
+};
+
 typedef struct {
-    GLuint vao;
-    GLuint vbo;
-    GLuint shader;
-    GLint projection_loc;
-    GLint texture_loc;
     float vertices[TEXT_MAX_VERTICES * TEXT_VERTEX_SIZE];
     int vertex_count;
     GLuint current_texture;
     int screen_width;
     int screen_height;
-    int initialized;
 } TextRendererState;
 
 static TextRendererState text_state = {0};
 
-static GLuint create_text_shader(void) {
-    GLuint vertex_shader = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vertex_shader, 1, &text_vertex_shader_source, NULL);
-    glCompileShader(vertex_shader);
-
-    GLint success;
-    char info_log[512];
-    glGetShaderiv(vertex_shader, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        glGetShaderInfoLog(vertex_shader, 512, NULL, info_log);
-        fprintf(stderr, "[Text] Vertex shader error: %s\n", info_log);
-    }
-
-    GLuint fragment_shader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fragment_shader, 1, &text_fragment_shader_source, NULL);
-    glCompileShader(fragment_shader);
-
-    glGetShaderiv(fragment_shader, GL_COMPILE_STATUS, &success);
-    if (!success) {
-        glGetShaderInfoLog(fragment_shader, 512, NULL, info_log);
-        fprintf(stderr, "[Text] Fragment shader error: %s\n", info_log);
-    }
-
-    GLuint program = glCreateProgram();
-    glAttachShader(program, vertex_shader);
-    glAttachShader(program, fragment_shader);
-    glLinkProgram(program);
-
-    glGetProgramiv(program, GL_LINK_STATUS, &success);
-    if (!success) {
-        glGetProgramInfoLog(program, 512, NULL, info_log);
-        fprintf(stderr, "[Text] Shader linking error: %s\n", info_log);
-    }
-
-    glDeleteShader(vertex_shader);
-    glDeleteShader(fragment_shader);
-
-    return program;
+int text_renderer_init(void) {
+    return gl_pipeline_acquire(&g_pipeline) != NULL;
 }
 
-void text_renderer_init(void) {
-    if (text_state.initialized) return;
-
-    text_state.shader = create_text_shader();
-    text_state.projection_loc = glGetUniformLocation(text_state.shader, "projection");
-    text_state.texture_loc = glGetUniformLocation(text_state.shader, "fontAtlas");
-
-    glGenVertexArrays(1, &text_state.vao);
-    glGenBuffers(1, &text_state.vbo);
-
-    glBindVertexArray(text_state.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, text_state.vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(text_state.vertices), NULL, GL_DYNAMIC_DRAW);
-
-    // Position attribute (location 0)
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, TEXT_VERTEX_SIZE * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-
-    // Texture coord attribute (location 1)
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, TEXT_VERTEX_SIZE * sizeof(float), (void*)(2 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-
-    // Color attribute (location 2)
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, TEXT_VERTEX_SIZE * sizeof(float), (void*)(4 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
-
-    text_state.vertex_count = 0;
-    text_state.current_texture = 0;
-    text_state.initialized = 1;
-
-    printf("[Text] Text renderer initialized\n");
+const char* text_renderer_get_error(void) {
+    return g_pipeline.error;
 }
 
 void text_renderer_shutdown(void) {
-    if (!text_state.initialized) return;
-
-    glDeleteVertexArrays(1, &text_state.vao);
-    glDeleteBuffers(1, &text_state.vbo);
-    glDeleteProgram(text_state.shader);
-    text_state.initialized = 0;
+    // GL objects are released per context by the window module
+    text_state.vertex_count = 0;
+    text_state.current_texture = 0;
 }
 
 void text_renderer_flush(void) {
-    if (text_state.vertex_count == 0 || !text_state.initialized) return;
+    if (text_state.vertex_count == 0) return;
 
-    // Enable alpha blending for text rendering
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-    // Get the correct projection matrix (UI mode = plain ortho, otherwise camera)
-    float projection[16];
-    if (renderer_is_ui_mode()) {
-        renderer_get_ui_projection(projection, text_state.screen_width, text_state.screen_height);
-    } else {
-        camera_get_matrix(projection, text_state.screen_width, text_state.screen_height);
+    GlPipelineSlot* slot = gl_pipeline_acquire(&g_pipeline);
+    if (!slot) {
+        text_state.vertex_count = 0;
+        return;
     }
 
-    glUseProgram(text_state.shader);
-    glUniformMatrix4fv(text_state.projection_loc, 1, GL_FALSE, projection);
-    glUniform1i(text_state.texture_loc, 0);
+    renderer_apply_blend();
+
+    float projection[16];
+    renderer_compute_projection(projection, text_state.screen_width, text_state.screen_height);
+
+    glUseProgram(slot->program);
+    glUniformMatrix4fv(slot->loc_projection, 1, GL_FALSE, projection);
+    glUniform1i(slot->loc_texture, 0);
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, text_state.current_texture);
 
-    glBindVertexArray(text_state.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, text_state.vbo);
+    glBindVertexArray(slot->vao);
+    glBindBuffer(GL_ARRAY_BUFFER, slot->vbo);
     glBufferSubData(GL_ARRAY_BUFFER, 0, text_state.vertex_count * TEXT_VERTEX_SIZE * sizeof(float), text_state.vertices);
 
     glDrawArrays(GL_TRIANGLES, 0, text_state.vertex_count);
@@ -199,18 +135,83 @@ static void add_text_vertex(float x, float y, float u, float v, float r, float g
     text_state.vertex_count++;
 }
 
+// Called before each glyph: binds the atlas and guarantees room for a whole
+// glyph quad so a flush never splits its triangles.
 static void ensure_font_texture(GLuint texture_id) {
-    if (text_state.current_texture != texture_id) {
+    if (text_state.current_texture != texture_id ||
+        text_state.vertex_count + 6 > TEXT_MAX_VERTICES) {
         text_renderer_flush();
         text_state.current_texture = texture_id;
     }
+}
+
+// ── Glyph ranges and UTF-8 ─────────────────────────────────────────────────
+
+typedef struct { unsigned int first, last; } GlyphRange;
+
+// Must add up to FONT_NUM_GLYPHS (see text.h)
+static const GlyphRange GLYPH_RANGES[] = {
+    { 0x0020, 0x007E },  // ASCII
+    { 0x00A0, 0x017F },  // Latin-1 Supplement + Latin Extended-A
+    { 0x2013, 0x2026 },  // dashes, quotes, bullet, ellipsis
+    { 0x20AC, 0x20AC },  // euro sign
+};
+#define GLYPH_RANGE_COUNT ((int)(sizeof(GLYPH_RANGES) / sizeof(GLYPH_RANGES[0])))
+
+// Index into Font.glyphs for a codepoint, or -1 if it is not baked
+static int glyph_index(unsigned int cp) {
+    int base = 0;
+    for (int r = 0; r < GLYPH_RANGE_COUNT; r++) {
+        if (cp >= GLYPH_RANGES[r].first && cp <= GLYPH_RANGES[r].last) {
+            return base + (int)(cp - GLYPH_RANGES[r].first);
+        }
+        base += (int)(GLYPH_RANGES[r].last - GLYPH_RANGES[r].first + 1);
+    }
+    return -1;
+}
+
+// Glyph to draw for a codepoint: missing ones fall back to '?'.
+// Control characters (other than the ones handled by the caller) draw nothing.
+static const Glyph* font_glyph(const Font* font, unsigned int cp) {
+    if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) return NULL;
+    int idx = glyph_index(cp);
+    if (idx < 0 || !font->glyphs[idx].present) idx = glyph_index('?');
+    return &font->glyphs[idx];
+}
+
+// Decode one UTF-8 codepoint and advance *p. Invalid or truncated sequences
+// consume one byte and return U+FFFD (drawn as '?').
+static unsigned int utf8_next(const char** p) {
+    const unsigned char* s = (const unsigned char*)*p;
+    unsigned int c = s[0];
+    int len;
+    unsigned int cp;
+
+    if (c < 0x80) { *p += 1; return c; }
+    else if ((c & 0xE0) == 0xC0) { len = 2; cp = c & 0x1F; }
+    else if ((c & 0xF0) == 0xE0) { len = 3; cp = c & 0x0F; }
+    else if ((c & 0xF8) == 0xF0) { len = 4; cp = c & 0x07; }
+    else { *p += 1; return 0xFFFD; }
+
+    for (int i = 1; i < len; i++) {
+        if ((s[i] & 0xC0) != 0x80) { *p += 1; return 0xFFFD; }
+        cp = (cp << 6) | (s[i] & 0x3F);
+    }
+    // Reject overlong encodings, surrogates and out-of-range values
+    static const unsigned int min_cp[5] = { 0, 0, 0x80, 0x800, 0x10000 };
+    if (cp < min_cp[len] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
+        *p += 1;
+        return 0xFFFD;
+    }
+    *p += len;
+    return cp;
 }
 
 // Rasterize font atlas at a given size using stb_truetype
 static int rasterize_font(Font* font, float size) {
     stbtt_fontinfo info;
     if (!stbtt_InitFont(&info, font->font_data, stbtt_GetFontOffsetForIndex(font->font_data, 0))) {
-        fprintf(stderr, "[Text] Failed to init font\n");
+        PB_LOG_WARN("Text", "invalid font data");
         return 0;
     }
 
@@ -224,65 +225,80 @@ static int rasterize_font(Font* font, float size) {
     font->line_height = font->ascent - font->descent + font->line_gap;
     font->font_size = size;
 
-    // Determine atlas size — with 2x oversampling, effective size is doubled
-    // so we need generous atlas dimensions
-    int atlas_w, atlas_h;
-    float effective = size * 2;  // account for 2x oversampling
-
-    if (effective <= 64) {
-        atlas_w = 512;  atlas_h = 512;
-    } else if (effective <= 128) {
-        atlas_w = 1024; atlas_h = 1024;
-    } else if (effective <= 256) {
-        atlas_w = 2048; atlas_h = 2048;
-    } else {
-        atlas_w = 4096; atlas_h = 4096;
+    // Pack every glyph range. The atlas side is estimated from the glyph
+    // area (2x oversampling) and doubled until everything fits.
+    stbtt_packedchar packed[FONT_NUM_GLYPHS];
+    stbtt_pack_range ranges[GLYPH_RANGE_COUNT];
+    int base = 0;
+    for (int r = 0; r < GLYPH_RANGE_COUNT; r++) {
+        memset(&ranges[r], 0, sizeof(ranges[r]));
+        ranges[r].font_size = size;
+        ranges[r].first_unicode_codepoint_in_range = (int)GLYPH_RANGES[r].first;
+        ranges[r].num_chars = (int)(GLYPH_RANGES[r].last - GLYPH_RANGES[r].first + 1);
+        ranges[r].chardata_for_range = &packed[base];
+        base += ranges[r].num_chars;
     }
 
-    unsigned char* atlas_bitmap = (unsigned char*)calloc(atlas_w * atlas_h, 1);
-    if (!atlas_bitmap) {
-        fprintf(stderr, "[Text] Failed to allocate atlas bitmap\n");
-        return 0;
-    }
+    double cell = size * 2.0 + 2.0;
+    double area = cell * cell * FONT_NUM_GLYPHS * 0.6;
+    int side = 256;
+    while ((double)side * side < area && side < 8192) side *= 2;
 
-    // Pack characters into atlas
-    stbtt_pack_context pack_ctx;
-    if (!stbtt_PackBegin(&pack_ctx, atlas_bitmap, atlas_w, atlas_h, 0, 1, NULL)) {
-        fprintf(stderr, "[Text] Failed to begin font packing\n");
-        free(atlas_bitmap);
-        return 0;
-    }
-
-    stbtt_PackSetOversampling(&pack_ctx, 2, 2);
-
-    stbtt_packedchar packed_chars[FONT_NUM_CHARS];
-    if (!stbtt_PackFontRange(&pack_ctx, font->font_data, 0, size,
-                             FONT_FIRST_CHAR, FONT_NUM_CHARS, packed_chars)) {
-        fprintf(stderr, "[Text] Failed to pack font range\n");
+    unsigned char* atlas_bitmap = NULL;
+    int packed_ok = 0;
+    for (; side <= 8192; side *= 2) {
+        atlas_bitmap = (unsigned char*)calloc((size_t)side * side, 1);
+        if (!atlas_bitmap) {
+            PB_LOG_ERROR("Text", "out of memory allocating the font atlas");
+            return 0;
+        }
+        stbtt_pack_context pack_ctx;
+        if (!stbtt_PackBegin(&pack_ctx, atlas_bitmap, side, side, 0, 1, NULL)) {
+            PB_LOG_ERROR("Text", "failed to begin font packing");
+            free(atlas_bitmap);
+            return 0;
+        }
+        stbtt_PackSetOversampling(&pack_ctx, 2, 2);
+        stbtt_PackSetSkipMissingCodepoints(&pack_ctx, 1);
+        packed_ok = stbtt_PackFontRanges(&pack_ctx, font->font_data, 0, ranges, GLYPH_RANGE_COUNT);
         stbtt_PackEnd(&pack_ctx);
+        if (packed_ok) break;
         free(atlas_bitmap);
+        atlas_bitmap = NULL;
+    }
+    if (!packed_ok) {
+        PB_LOG_WARN("Text", "failed to pack glyphs (font size %.0f too large?)", size);
         return 0;
     }
+    int atlas_w = side, atlas_h = side;
 
-    stbtt_PackEnd(&pack_ctx);
-
-    // Extract per-character metrics
-    for (int i = 0; i < FONT_NUM_CHARS; i++) {
-        stbtt_packedchar* pc = &packed_chars[i];
-        font->advance_x[i] = pc->xadvance;
-        font->offset_x[i] = pc->xoff;
-        font->offset_y[i] = pc->yoff;
-        font->width[i] = pc->xoff2 - pc->xoff;
-        font->height[i] = pc->yoff2 - pc->yoff;
-        font->uv_x0[i] = (float)pc->x0 / atlas_w;
-        font->uv_y0[i] = (float)pc->y0 / atlas_h;
-        font->uv_x1[i] = (float)pc->x1 / atlas_w;
-        font->uv_y1[i] = (float)pc->y1 / atlas_h;
+    // Extract per-glyph metrics
+    base = 0;
+    for (int r = 0; r < GLYPH_RANGE_COUNT; r++) {
+        for (unsigned int cp = GLYPH_RANGES[r].first; cp <= GLYPH_RANGES[r].last; cp++, base++) {
+            stbtt_packedchar* pc = &packed[base];
+            Glyph* g = &font->glyphs[base];
+            g->present = stbtt_FindGlyphIndex(&info, (int)cp) != 0;
+            g->advance_x = pc->xadvance;
+            g->offset_x = pc->xoff;
+            g->offset_y = pc->yoff;
+            g->width = pc->xoff2 - pc->xoff;
+            g->height = pc->yoff2 - pc->yoff;
+            g->u0 = (float)pc->x0 / atlas_w;
+            g->v0 = (float)pc->y0 / atlas_h;
+            g->u1 = (float)pc->x1 / atlas_w;
+            g->v1 = (float)pc->y1 / atlas_h;
+        }
     }
 
-    // Create or update OpenGL texture
+    // Create or update OpenGL texture. A texture from a context that no
+    // longer exists is stale: allocate a new one in the current context.
+    if (font->texture_id != 0 && !gl_ctx_group_alive(font->group)) {
+        font->texture_id = 0;
+    }
     if (font->texture_id == 0) {
         glGenTextures(1, &font->texture_id);
+        font->group = gl_ctx_current_group();
     }
 
     glBindTexture(GL_TEXTURE_2D, font->texture_id);
@@ -309,7 +325,7 @@ Font* font_load(const char* filepath, float size) {
     // Read font file
     FILE* f = fopen(filepath, "rb");
     if (!f) {
-        fprintf(stderr, "[Text] Failed to open font file: %s\n", filepath);
+        PB_LOG_WARN("Text", "could not open font file: %s", filepath);
         return NULL;
     }
 
@@ -318,14 +334,14 @@ Font* font_load(const char* filepath, float size) {
     fseek(f, 0, SEEK_SET);
 
     if (file_size <= 0) {
-        fprintf(stderr, "[Text] Font file is empty: %s\n", filepath);
+        PB_LOG_WARN("Text", "font file is empty: %s", filepath);
         fclose(f);
         return NULL;
     }
 
     unsigned char* font_data = (unsigned char*)malloc(file_size);
     if (!font_data) {
-        fprintf(stderr, "[Text] Failed to allocate memory for font data\n");
+        PB_LOG_ERROR("Text", "out of memory reading font data");
         fclose(f);
         return NULL;
     }
@@ -334,13 +350,16 @@ Font* font_load(const char* filepath, float size) {
     fclose(f);
 
     if ((long)read != file_size) {
-        fprintf(stderr, "[Text] Failed to read font file: %s\n", filepath);
+        PB_LOG_WARN("Text", "failed to read font file: %s", filepath);
         free(font_data);
         return NULL;
     }
 
-    // Ensure text renderer is initialized
-    text_renderer_init();
+    if (gl_ctx_current_context() == 0) {
+        PB_LOG_WARN("Text", "no OpenGL context: create a window first");
+        free(font_data);
+        return NULL;
+    }
 
     Font* font = (Font*)calloc(1, sizeof(Font));
     if (!font) {
@@ -358,14 +377,21 @@ Font* font_load(const char* filepath, float size) {
         return NULL;
     }
 
-    printf("[Text] Loaded font: %s (size %.0f)\n", filepath, size);
+    PB_LOG_INFO("Text", "loaded font %s (size %.0f)", filepath, size);
     return font;
 }
 
 void font_destroy(Font* font) {
     if (!font) return;
 
-    if (font->texture_id) {
+    ui_font_destroyed(font);
+
+    // If the owning context is gone, the atlas is already freed
+    if (font->texture_id && gl_ctx_group_alive(font->group)) {
+        if (text_state.current_texture == font->texture_id) {
+            text_renderer_flush();
+            text_state.current_texture = 0;
+        }
         glDeleteTextures(1, &font->texture_id);
     }
     if (font->font_data) {
@@ -376,65 +402,66 @@ void font_destroy(Font* font) {
 
 int font_set_size(Font* font, float size) {
     if (!font || size <= 0) return 0;
-    if (font->font_size == size) return 1;
+    if (font->font_size == size && gl_ctx_group_alive(font->group)) return 1;
+    if (gl_ctx_current_context() == 0) return 0;
 
+    // The atlas is about to be replaced: draw pending text that uses it
+    if (text_state.current_texture == font->texture_id) {
+        text_renderer_flush();
+    }
     return rasterize_font(font, size);
 }
 
 void render_text(Font* font, const char* text, float x, float y, Color color) {
-    if (!font || !text || !text_state.initialized) return;
+    if (!font || !text || gl_ctx_current_context() == 0) return;
+
+    // Font used in a new context (e.g. window recreated): rebuild its atlas
+    if (!gl_ctx_group_alive(font->group)) {
+        if (!rasterize_font(font, font->font_size)) return;
+    }
 
     renderer_switch_batch(BATCH_TEXT);
-    ensure_font_texture(font->texture_id);
 
     float cursor_x = x;
     float cursor_y = y + font->ascent;
 
-    for (const char* p = text; *p; p++) {
-        unsigned char c = (unsigned char)*p;
+    const char* p = text;
+    while (*p) {
+        unsigned int cp = utf8_next(&p);
 
-        // Handle newlines
-        if (c == '\n') {
+        if (cp == '\n') {
             cursor_x = x;
             cursor_y += font->line_height;
             continue;
         }
-
-        // Handle tab as 4 spaces
-        if (c == '\t') {
-            int space_idx = ' ' - FONT_FIRST_CHAR;
-            cursor_x += font->advance_x[space_idx] * 4;
+        if (cp == '\t') {
+            cursor_x += font->glyphs[glyph_index(' ')].advance_x * 4;
             continue;
         }
 
-        // Skip characters outside our range
-        if (c < FONT_FIRST_CHAR || c >= FONT_FIRST_CHAR + FONT_NUM_CHARS) {
-            continue;
+        const Glyph* g = font_glyph(font, cp);
+        if (!g) continue;
+
+        if (g->width > 0 && g->height > 0) {
+            ensure_font_texture(font->texture_id);
+
+            float gx = cursor_x + g->offset_x;
+            float gy = cursor_y + g->offset_y;
+            float gw = g->width;
+            float gh = g->height;
+
+            // First triangle (top-left, top-right, bottom-right)
+            add_text_vertex(gx, gy, g->u0, g->v0, color.r, color.g, color.b, color.a);
+            add_text_vertex(gx + gw, gy, g->u1, g->v0, color.r, color.g, color.b, color.a);
+            add_text_vertex(gx + gw, gy + gh, g->u1, g->v1, color.r, color.g, color.b, color.a);
+
+            // Second triangle (top-left, bottom-right, bottom-left)
+            add_text_vertex(gx, gy, g->u0, g->v0, color.r, color.g, color.b, color.a);
+            add_text_vertex(gx + gw, gy + gh, g->u1, g->v1, color.r, color.g, color.b, color.a);
+            add_text_vertex(gx, gy + gh, g->u0, g->v1, color.r, color.g, color.b, color.a);
         }
 
-        int idx = c - FONT_FIRST_CHAR;
-
-        float gx = cursor_x + font->offset_x[idx];
-        float gy = cursor_y + font->offset_y[idx];
-        float gw = font->width[idx];
-        float gh = font->height[idx];
-
-        float u0 = font->uv_x0[idx];
-        float v0 = font->uv_y0[idx];
-        float u1 = font->uv_x1[idx];
-        float v1 = font->uv_y1[idx];
-
-        // First triangle (top-left, top-right, bottom-right)
-        add_text_vertex(gx, gy, u0, v0, color.r, color.g, color.b, color.a);
-        add_text_vertex(gx + gw, gy, u1, v0, color.r, color.g, color.b, color.a);
-        add_text_vertex(gx + gw, gy + gh, u1, v1, color.r, color.g, color.b, color.a);
-
-        // Second triangle (top-left, bottom-right, bottom-left)
-        add_text_vertex(gx, gy, u0, v0, color.r, color.g, color.b, color.a);
-        add_text_vertex(gx + gw, gy + gh, u1, v1, color.r, color.g, color.b, color.a);
-        add_text_vertex(gx, gy + gh, u0, v1, color.r, color.g, color.b, color.a);
-
-        cursor_x += font->advance_x[idx];
+        cursor_x += g->advance_x;
     }
 }
 
@@ -449,28 +476,23 @@ void text_measure(Font* font, const char* text, float* out_width, float* out_hei
     float cursor_x = 0;
     int line_count = 1;
 
-    for (const char* p = text; *p; p++) {
-        unsigned char c = (unsigned char)*p;
+    const char* p = text;
+    while (*p) {
+        unsigned int cp = utf8_next(&p);
 
-        if (c == '\n') {
+        if (cp == '\n') {
             if (cursor_x > max_width) max_width = cursor_x;
             cursor_x = 0;
             line_count++;
             continue;
         }
-
-        if (c == '\t') {
-            int space_idx = ' ' - FONT_FIRST_CHAR;
-            cursor_x += font->advance_x[space_idx] * 4;
+        if (cp == '\t') {
+            cursor_x += font->glyphs[glyph_index(' ')].advance_x * 4;
             continue;
         }
 
-        if (c < FONT_FIRST_CHAR || c >= FONT_FIRST_CHAR + FONT_NUM_CHARS) {
-            continue;
-        }
-
-        int idx = c - FONT_FIRST_CHAR;
-        cursor_x += font->advance_x[idx];
+        const Glyph* g = font_glyph(font, cp);
+        if (g) cursor_x += g->advance_x;
     }
 
     if (cursor_x > max_width) max_width = cursor_x;

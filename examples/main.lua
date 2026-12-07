@@ -1,5 +1,5 @@
 -- PudimBasicsGl Library Example
--- Run with: lua scripts/main.lua (after running make)
+-- Run with: lua examples/main.lua (after running make)
 
 -- Add current directory to cpath for PudimBasicsGl.so
 package.cpath = "./?.so;" .. package.cpath
