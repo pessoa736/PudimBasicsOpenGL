@@ -352,6 +352,14 @@ static int l_watcher_gc(lua_State* L) {
     return 0;
 }
 
+// tostring(watcher) -> "Watcher(2 paths, 14 files)"
+static int l_watcher_tostring(lua_State* L) {
+    Watcher* w = check_watcher(L, 1);
+    lua_pushfstring(L, "Watcher(%d path%s, %d file%s)", w->root_count, w->root_count == 1 ? "" : "s",
+                    w->file_count, w->file_count == 1 ? "" : "s");
+    return 1;
+}
+
 static const luaL_Reg watcher_methods[] = {
     {"add", l_watcher_add},
     {"poll", l_watcher_poll},
@@ -375,6 +383,8 @@ void lua_register_studio_api(lua_State* L) {
     luaL_setfuncs(L, watcher_methods, 0);
     lua_pushcfunction(L, l_watcher_gc);
     lua_setfield(L, -2, "__gc");
+    lua_pushcfunction(L, l_watcher_tostring);
+    lua_setfield(L, -2, "__tostring");
     lua_pop(L, 1);
 
     lua_getglobal(L, "PudimBasicsGl");

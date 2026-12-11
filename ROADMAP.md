@@ -1,13 +1,13 @@
 # Roadmap — PudimBasicsGl
 
 > Documento vivo. Prioridades podem mudar conforme o projeto evolui.
-> Última revisão: 2026-12-06 (versão publicada: `1.2.0-1`, com as Fases 0 a 4).
+> Última revisão: 2026-12-11 (versão publicada: `1.2.0-1`, com as Fases 0 a 4; a Fase 5 está no `[Unreleased]` do CHANGELOG).
 
 ## Situação atual
 
 **Pontos fortes**
 - API ampla para o tamanho do projeto: janela, primitivas, texturas, texto, áudio, câmera, shaders, UI, math e utilitários de arquivo.
-- Anotações LSP completas (`library/PudimBasicsGl.lua`).
+- Anotações LSP completas, geradas de uma fonte única (`api/*.lua`) e distribuídas como addon do LuaLS (`luals-addon/`).
 - Publicado no LuaRocks, com CI e documentação em PT/EN.
 
 **Pontos fracos**
@@ -93,22 +93,34 @@
 ### Observações das Fases 3 e 4
 
 - A UI passou a ler o mouse do estado de input por frame: chame `window.poll_events()` uma vez por frame (os exemplos já fazem isso).
-- `PudimBasicsGl.VERSION` vem de `PB_VERSION` em `src/main.c` (hoje `1.2.0`). O `scripts/new_release.lua` recusa gerar um release com versão diferente.
+- `PudimBasicsGl.VERSION` vem de `PB_VERSION` em `src/main.c` (hoje `1.3.0`). O `scripts/new_release.lua` recusa gerar um release com versão diferente.
 - O watcher não é recursivo. Para subpastas, passe cada uma em `studio.watch{...}`.
 - Texto: sem kerning nem fallback entre fontes. Escrita da direita para a esquerda e CJK ficam fora.
 
-## Fase 5 — Rumo ao `2.0` (longo prazo)
+## Fase 5 — Rumo ao `2.0` ✅
 
-- [ ] Gerar automaticamente o `library/PudimBasicsGl.lua` (~1.400 linhas mantidas à mão) e a referência da API a partir de uma única fonte, para a documentação não se desalinhar do código.
-- [ ] Avaliar mudanças de API que quebram compatibilidade e juntá-las numa só versão:
-  - renderer orientado a objetos (`win:draw(...)`);
-  - cores sempre em tabela ou `vec4`;
-  - remover a duplicação entre a forma `função(obj)` e a forma `obj:método`.
-- [ ] Opcional: um framework de loop leve em Lua (`pb.run{ load, update, draw }`) como camada separada, mantendo a API de baixo nível.
+- [x] **Fonte única da documentação:** a API é descrita em `api/*.lua` (um arquivo por módulo, formato em `api/README.md`).
+  - `scripts/gen_api.lua` (`make docs`) gera `library/PudimBasicsGl.lua`, o addon do LuaLS, `docs/api.md` (referência completa) e as tabelas de API dos dois READMEs (entre marcadores `<!-- api:X -->`).
+  - `tests/test_api.lua` compara a descrição com o módulo compilado nos dois sentidos: funções, métodos (lidos dos metatables, sem janela) e o valor das constantes. Também falha se um arquivo gerado estiver desatualizado, se faltar `summary_pt`, ou se um README, o guia para agentes, o `pbgl` ou um exemplo usar uma função `pb.*` que não existe.
+  - Ao montar a descrição apareceram divergências entre docs e código, todas corrigidas: assinatura de `load_with_colorkey`, `time.sleep` descrito como busy-wait, `pb.math.PI/TAU/HALF_PI` sem anotação, tipos `PudimBasicsGl.Window`/`Texture` citados no README sem existir, README em português sem `pb.math` e dizendo que as anotações carregavam sozinhas.
+- [x] **Avaliação das mudanças incompatíveis:** [docs/2.0-evaluation.md](docs/2.0-evaluation.md). Resumo das recomendações (a decisão é do mantenedor):
+  - renderer orientado a objetos: **não fazer**; só atalhos aditivos (`begin()` e `read_pixel(x, y)` sem o tamanho);
+  - cores: aceitar lista e tabela em todo lugar na 1.x (hoje `{1, 0, 0}` no renderer desenha preto sem erro); remover os 4 números soltos no 2.0;
+  - duplicação `função(obj)` / `obj:método`: objetos só com métodos e módulos sem chamada com `:` no 2.0.
+- [x] **`pb.run{ load, update, draw, draw_ui, ... }`:** loop opcional escrito em Lua (`src/lua/run.lua`), embutido no módulo como string (`src/lua/run_lua.h`, gerado por `scripts/embed_lua.lua`), então funciona sem instalar arquivos `.lua`. Passo fixo (`fixed_dt`), limite de frame longo (`max_dt`), callbacks de `resize`/`focus`/`quit`, erro para campo desconhecido, e erros nos callbacks fecham a janela e propagam com traceback. Testes em `tests/test_run.lua`; demo em `examples/run_demo.lua`.
+- [x] Extra: **addon do LuaLS** (`luals-addon/PudimBasicsGl`, ativado por `Lua.workspace.userThirdParty`). O hover mostra o conteúdo dos objetos: cada método documentado, os campos de `Color`, `RendererInfo`, `RunConfig` e `UiTheme`, e o valor das constantes. Os tipos ganharam namespace (`PudimBasicsGl.Texture`), e os nomes curtos ficaram como alias.
+- [x] Extra: `tostring()` de todo objeto mostra o estado (`Texture(64x64, target)`, `Sound(42.01s, playing, volume 0.5)`, `...(destroyed)`). Testes em `tests/test_tostring.lua`.
+
+### Observações da Fase 5
+
+- Ao adicionar uma função em C, descreva-a em `api/<módulo>.lua` e rode `lua scripts/gen_api.lua`; o `test_api.lua` acusa o esquecimento.
+- O `--check` do LuaLS pela linha de comando não ativa addons de `userThirdParty` (isso acontece no editor). As anotações foram validadas com `lua-language-server --check` apontando para `library/`: nenhum diagnóstico no arquivo gerado, e erros de tipo de propósito num arquivo de teste foram acusados.
+- O LuaLS não acusa campo desconhecido num literal passado a uma classe `(exact)` (`pb.run{ updat = ... }`); o `pb.run` acusa em tempo de execução.
 
 ---
 
 ## Próximos passos recomendados
 
-1. Configurar o secret `LUAROCKS_API_KEY` (ou enviar a rock à mão). A rock `1.2.0-1` não compila no macOS; a correção sai no próximo release.
-2. Fase 5: gerar `library/PudimBasicsGl.lua` a partir de uma fonte única. A API cresceu bastante nas Fases 3–4 e a manutenção manual fica cada vez mais propensa a erro.
+1. Publicar a `1.3.0-1` com a Fase 5 (`pb.run`, addon do LuaLS, `tostring`). O `release.yml` anexa ao release do GitHub a `.src.rock`, a rockspec e o zip do addon, e envia a rock ao LuaRocks pelo secret `LUAROCKS_API_KEY`.
+2. Conferir no macOS e no Windows que a `1.3.0-1` instala pelo LuaRocks (a `1.2.0-1` não compilava no macOS).
+3. Decidir as recomendações de [docs/2.0-evaluation.md](docs/2.0-evaluation.md) e fazer a parte aditiva na 1.x (cores em qualquer formato, `renderer.begin()` sem tamanho).

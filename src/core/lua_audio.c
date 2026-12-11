@@ -3,6 +3,7 @@
 #include <lualib.h>
 #include <stdlib.h>
 #include "../audio/audio.h"
+#include <stdio.h>
 
 #define SOUND_METATABLE "PudimBasicsGl.Sound"
 #define GROUP_METATABLE "PudimBasicsGl.SoundGroup"
@@ -326,6 +327,36 @@ static const luaL_Reg audio_module_funcs[] = {
 };
 
 // Sound object methods
+// tostring(sound) -> "Sound(3.20s, playing, looping)"
+static int l_sound_tostring(lua_State* L) {
+    Sound** snd = check_sound(L, 1);
+    if (!*snd || !(*snd)->handle) {
+        lua_pushliteral(L, "Sound(destroyed)");
+        return 1;
+    }
+    char buf[96];
+    snprintf(buf, sizeof(buf), "Sound(%.2fs, %s%s%s, volume %g)", (double)audio_get_duration(*snd),
+             audio_is_playing(*snd) ? "playing" : "stopped",
+             (*snd)->looping ? ", looping" : "", (*snd)->streamed ? ", streamed" : "",
+             (double)(*snd)->volume);
+    lua_pushstring(L, buf);
+    return 1;
+}
+
+// tostring(group) -> "SoundGroup(volume 0.5, 2 sounds)"
+static int l_group_tostring(lua_State* L) {
+    SoundGroup** g = check_group(L, 1);
+    if (!*g || !(*g)->handle) {
+        lua_pushliteral(L, "SoundGroup(destroyed)");
+        return 1;
+    }
+    char buf[96];
+    snprintf(buf, sizeof(buf), "SoundGroup(volume %g, %d sound%s%s)", (double)audio_group_get_volume(*g),
+             (*g)->members, (*g)->members == 1 ? "" : "s", audio_group_is_paused(*g) ? ", paused" : "");
+    lua_pushstring(L, buf);
+    return 1;
+}
+
 static const luaL_Reg sound_methods[] = {
     {"play",         l_sound_play},
     {"stop",         l_sound_stop},
@@ -360,6 +391,8 @@ void lua_register_audio_api(lua_State* L) {
     // __gc calls destroy
     lua_pushcfunction(L, l_sound_destroy);
     lua_setfield(L, -2, "__gc");
+    lua_pushcfunction(L, l_sound_tostring);
+    lua_setfield(L, -2, "__tostring");
 
     lua_pop(L, 1); // pop metatable
 
@@ -369,6 +402,8 @@ void lua_register_audio_api(lua_State* L) {
     luaL_setfuncs(L, group_methods, 0);
     lua_pushcfunction(L, l_group_gc);
     lua_setfield(L, -2, "__gc");
+    lua_pushcfunction(L, l_group_tostring);
+    lua_setfield(L, -2, "__tostring");
     lua_pop(L, 1);
 
     // Register into PudimBasicsGl table

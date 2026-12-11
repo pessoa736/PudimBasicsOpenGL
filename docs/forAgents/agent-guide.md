@@ -10,14 +10,30 @@
 | Install | `luarocks install pudimbasicsgl` |
 | Require | `local pb = require("PudimBasicsGl")` |
 | Platform | Linux, Windows (MinGW/MSYS2), macOS (experimental) |
-| Version | `pb.VERSION` (e.g. `"1.2.0"`) |
+| Version | `pb.VERSION` (e.g. `"1.3.0"`) |
 | Graphics API | OpenGL 3.3 Core |
+| Full API reference | [`docs/api.md`](../api.md) (generated from `api/*.lua`, always matches the code) |
+| Editor annotations | `luals-addon/` (LuaLS addon) or `library/PudimBasicsGl.lua` |
 | License | MIT |
 | Repository | https://github.com/pessoa736/PudimBasicsOpenGL |
 
-## 1. Core Architecture — No Framework, No Callbacks
+## 1. Core Architecture — You Own the Loop
 
-Unlike LÖVE, Raylib-Lua, or other game frameworks, **PudimBasicsGl does NOT control the main loop**. There is no `love.update()`, no `love.draw()`, no `onRender()`. The user writes a standard `while` loop and calls the library functions directly. This is the single most important thing to remember.
+**PudimBasicsGl does not control the main loop** by default. There are no global callbacks such as `update()` or `draw()` that the library calls by itself. The user writes a standard `while` loop and calls the library functions directly (section 2). This is the single most important thing to remember.
+
+The one exception is opt-in: `pb.run{ load, update, draw, draw_ui, ... }` is a small loop written in Lua over the same API, for small games and prototypes. Use it only when the user asks for it or the project already does:
+
+```lua
+pb.run {
+    title = "My App", width = 800, height = 600,
+    load = function(window) end,             -- once
+    update = function(dt) end,               -- every frame (`fixed_dt = 1/60` for a fixed step)
+    draw = function(w, h) end,               -- inside renderer.begin/finish
+    draw_ui = function(w, h) end,            -- screen space, after draw
+}
+```
+
+Unknown fields raise an error. To quit, call `pb.window.close(window)` with the window given to `load`.
 
 ## 2. Minimal Boilerplate (Copy-Paste Ready)
 
@@ -515,7 +531,7 @@ tex:draw(100, 100)
 font:draw("Hi", 10, 10, 1, 1, 1)
 
 -- WRONG — these will error
-pb.texture.draw(tex, 100, 100)     -- not how it works
+pb.texture.draw(tex, 100, 100)     -- WRONG: there is no pb.texture.draw
 tex.draw(100, 100)                 -- missing self
 ```
 
@@ -655,7 +671,7 @@ music:set_volume(vol)
 
 | Mistake | Why It's Wrong | Correct |
 |---------|---------------|---------|
-| `love.draw()` style callbacks | PudimBasicsGl has no callbacks | Write your own `while` loop |
+| Inventing global callbacks (`function update(dt)`) | Nothing calls them | Write your own `while` loop, or pass them to `pb.run{ update = ..., draw = ... }` |
 | `pb.renderer.flush()` between draw types | Auto-flush handles this | Just draw in any order |
 | Load resources before `window.create()` | No OpenGL context yet | Create window first |
 | `tex.draw(x, y)` | Missing `self` parameter | `tex:draw(x, y)` |
@@ -675,26 +691,20 @@ music:set_volume(vol)
 
 ## 7. LSP Type Annotations
 
-When generating code for users who use VS Code with LuaLS, add type annotations:
+Values returned by the API are already typed by the annotations, so locals need no `---@type`. Annotate only the user's own tables and fields, with the qualified type names:
 
 ```lua
----@type PudimBasicsGl
 local pb = require("PudimBasicsGl")
+local win = pb.window.create(800, 600, "App")   -- PudimBasicsGl.Window
 
----@type Window
-local win = pb.window.create(800, 600, "App")
-
----@type Texture
-local tex = pb.texture.load("img.png")
-
----@type Font
-local font = pb.text.load("font.ttf", 24)
-
----@type Sound
-local music = pb.audio.load("bgm.mp3")
-
----@type Shader
-local shd = pb.shader.create(vs, fs)
+---@class Player
+---@field sprite PudimBasicsGl.Texture
+---@field font PudimBasicsGl.Font
+---@field jump PudimBasicsGl.Sound
+---@field shader PudimBasicsGl.Shader?
+---@field color PudimBasicsGl.Color
 ```
 
-This enables full autocomplete and type checking in the editor.
+Other types: `PudimBasicsGl.SoundGroup`, `PudimBasicsGl.Watcher`, `PudimBasicsGl.Vec2`, `PudimBasicsGl.RunConfig`, `PudimBasicsGl.UiTheme`, `PudimBasicsGl.BlendMode`. The short names (`Texture`, `Window`, ...) are aliases kept for older code.
+
+For debugging, `print(obj)` shows an object's state: `Texture(64x64)`, `Window(800x600 "App", current)`, `Sound(3.20s, playing, volume 1)`.

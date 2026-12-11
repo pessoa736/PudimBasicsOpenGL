@@ -87,7 +87,7 @@ build = {
             libraries = { "glfw", "GL", "m", "dl", "pthread" },
         }
     },
-    copy_directories = { "examples", "library", "docs" },
+    copy_directories = { "examples", "library", "docs", "luals-addon" },
     install = {
         bin = {
             ["pbgl"] = "bin/pbgl"

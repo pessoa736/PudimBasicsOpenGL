@@ -37,6 +37,11 @@ local main = io.open(tmp .. "/jogo/main.lua"):read("a")
 T.check("template is valid Lua", load(main) ~= nil)
 T.check("template mentions the project name", main:find("jogo", 1, true) ~= nil)
 T.check("game template is valid Lua", loadfile(tmp .. "/jogo/game.lua") ~= nil)
+local luarc = io.open(tmp .. "/jogo/.luarc.json")
+local luarc_text = luarc and luarc:read("a") or ""
+if luarc then luarc:close() end
+T.check(".luarc.json points at the LuaLS addon annotations",
+    luarc_text:find("luals-addon/PudimBasicsGl/library", 1, true) ~= nil, luarc_text)
 
 out, code = pbgl("new jogo", tmp)
 T.check("new refuses a non-empty directory", code ~= 0 and out:find("not empty"), out)

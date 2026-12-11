@@ -93,7 +93,11 @@ SRC = src/main.c \
       src/util/fs.c \
       external/glad/src/glad.c
 
-HEADERS = $(wildcard src/*/*.h)
+# Lua code embedded in the module (the generated headers are committed, so
+# LuaRocks builds do not need this rule)
+EMBEDDED = src/lua/run_lua.h
+
+HEADERS = $(wildcard src/*/*.h) $(EMBEDDED)
 
 INCLUDES = -Iexternal/glad/include -Iexternal -Isrc $(LUA_CFLAGS) $(PLATFORM_CFLAGS)
 
@@ -109,6 +113,20 @@ ifeq ($(DETECTED_OS),Windows)
 else
 	@echo "Built $(TARGET) - use with: lua -e \"package.cpath='./?.so;'..package.cpath\" your_script.lua"
 endif
+
+# Without a Lua interpreter (e.g. CI building Lua from source) the committed
+# header is kept; tests/test_api.lua checks that it matches run.lua.
+src/lua/run_lua.h: src/lua/run.lua scripts/embed_lua.lua
+	@if command -v $(LUA) >/dev/null 2>&1; then \
+		$(LUA) scripts/embed_lua.lua src/lua/run.lua $@ pb_run_lua; \
+	else \
+		echo "$(LUA) not found: keeping the committed $@"; touch $@; \
+	fi
+
+# Regenerate the LuaLS annotations, docs/api.md and the README API tables
+# from api/*.lua
+docs:
+	$(LUA) scripts/gen_api.lua
 
 # Run the test suite (tests/test_*.lua). Needs a display for the window tests;
 # set PB_TEST_NO_WINDOW=1 to run only the headless ones, or use ./run_tests.sh,
@@ -135,4 +153,4 @@ install: $(TARGET)
 	sudo cp $(TARGET) /usr/local/lib/lua/$(INSTALL_VERSION)/
 endif
 
-.PHONY: all clean install test
+.PHONY: all clean install test docs

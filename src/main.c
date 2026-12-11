@@ -39,7 +39,9 @@ extern void lua_register_ui_api(lua_State* L);
 extern void lua_register_math_api(lua_State* L);
 
 #include "platform/window.h"
+#include "audio/audio.h"
 #include "util/log.h"
+#include "lua/run_lua.h"
 
 // PudimBasicsGl.set_log_level(level)
 // level: "none" | "error" | "warn" | "info" | "debug"
@@ -60,9 +62,13 @@ static int l_get_log_level(lua_State* L) {
 }
 
 // Finalizer of a sentinel kept in the registry: runs when the Lua state is
-// closed, after the Window userdata (created later) have been collected.
+// closed, after the Window and Sound userdata (created later) have been
+// collected, and before Lua unloads this library. The audio engine must stop
+// here: its mixing thread runs code of this library and would crash once the
+// library is unloaded.
 static int l_module_gc(lua_State* L) {
     (void)L;
+    audio_shutdown();
     window_shutdown_platform();
     return 0;
 }
@@ -84,7 +90,7 @@ static void register_shutdown_sentinel(lua_State* L) {
 // Module entry point - called when require("PudimBasicsGl") is used
 // Library version (MAJOR.MINOR.PATCH). Keep in sync with the rockspec:
 // scripts/new_release.lua refuses to release when they differ.
-#define PB_VERSION "1.2.0"
+#define PB_VERSION "1.3.0"
 
 int luaopen_PudimBasicsGl(lua_State* L) {
     register_shutdown_sentinel(L);
@@ -118,6 +124,14 @@ int luaopen_PudimBasicsGl(lua_State* L) {
     lua_setfield(L, -2, "set_log_level");
     lua_pushcfunction(L, l_get_log_level);
     lua_setfield(L, -2, "get_log_level");
+
+    // pb.run{...}: optional main loop written in Lua (src/lua/run.lua)
+    if (luaL_loadbuffer(L, pb_run_lua, sizeof(pb_run_lua) - 1, "=PudimBasicsGl/run.lua") != LUA_OK) {
+        return lua_error(L);
+    }
+    lua_pushvalue(L, -2);
+    lua_call(L, 1, 1);
+    lua_setfield(L, -2, "run");
     
     // Return the PudimBasicsGl table
     return 1;

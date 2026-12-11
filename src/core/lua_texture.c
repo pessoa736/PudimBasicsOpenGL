@@ -401,6 +401,19 @@ static int l_texture_gc(lua_State* L) {
 }
 
 // Metatable methods
+// tostring(texture) -> "Texture(64x64)", "Texture(320x180, target)"
+static int l_texture_tostring(lua_State* L) {
+    Texture** tex = check_texture(L, 1);
+    if (!*tex) {
+        lua_pushliteral(L, "Texture(destroyed)");
+        return 1;
+    }
+    lua_pushfstring(L, "Texture(%dx%d%s%s)", (*tex)->width, (*tex)->height,
+                    (*tex)->is_target ? ", target" : "",
+                    texture_is_valid(*tex) ? "" : ", invalid: no window");
+    return 1;
+}
+
 static const luaL_Reg texture_methods[] = {
     {"destroy", l_texture_destroy},
     {"is_valid", l_texture_is_valid},
@@ -441,6 +454,9 @@ void lua_register_texture_api(lua_State* L) {
     lua_pushstring(L, "__gc");
     lua_pushcfunction(L, l_texture_gc);
     lua_settable(L, -3);
+
+    lua_pushcfunction(L, l_texture_tostring);
+    lua_setfield(L, -2, "__tostring");
     
     // Register methods
     luaL_setfuncs(L, texture_methods, 0);

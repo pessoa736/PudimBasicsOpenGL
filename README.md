@@ -15,10 +15,12 @@ A minimal 2D graphics library for Lua using OpenGL. PudimBasicsGl focuses on the
 - [Installation via LuaRocks](#installation-via-luarocks)
 - [Logging](#logging)
 - [Usage](#usage)
+  - [Main loop with pb.run](#main-loop-with-pbrun)
   - [Input Example](#input-example)
   - [Audio Example](#audio-example)
   - [Text Example](#text-example)
 - [API Reference](#api-reference)
+  - [pb](#pb)
   - [pb.window](#pbwindow)
   - [pb.renderer](#pbrenderer)
   - [pb.texture](#pbtexture)
@@ -73,48 +75,34 @@ This creates `PudimBasicsGl.so`, a Lua module that you can load with `require("P
 
 ## LSP Support
 
-Add `library/` to your `lua-language-server` library path for full autocomplete and type checking:
+`luals-addon/` is an addon for [lua-language-server](https://luals.github.io/) (VS Code's "Lua" extension, Neovim, Zed...). It gives autocomplete, type checking, and a **hover that shows what is inside each object**: the methods of a `Texture` or `Window`, the fields of `Color` or of the table `renderer.get_info()` returns, and the value of every constant (`pb.input.KEY_SPACE = 32`).
 
-```json
-// .vscode/settings.json
+Enable it for every project that does `require("PudimBasicsGl")` (VS Code user `settings.json`):
+
+```jsonc
 {
-    "Lua.workspace.library": ["./library"]
+    "Lua.workspace.userThirdParty": ["/path/to/PudimBasicsOpenGL/luals-addon"],
+    "Lua.workspace.checkThirdParty": "Ask"
 }
 ```
 
-Or copy `library/PudimBasicsGl.lua` to your global lua-language-server addons folder.
+or for one project, in its `.luarc.json` (`pbgl new` writes this file):
 
-Editor tip: Annotate variables with the qualified types to get method suggestions for instances. For example:
-
-```lua
----@type PudimBasicsGl
-local pb = require("PudimBasicsGl")
-
----@type PudimBasicsGl.Window
-local win = pb.window.create(800, 600, "Title")
-
--- Now `win:` will show methods in VSCode's completion list
-win:swap_buffers()
-
----@type PudimBasicsGl.Texture
-local tex = pb.texture.load("sprite.png")
--- `tex:` will show texture methods such as `draw`, `get_size`, etc.
-
----@type Sound
-local snd = pb.audio.load("music.mp3")
--- `snd:` will show audio methods such as `play`, `stop`, `set_volume`, etc.
-
----@type Font
-local font = pb.text.load("my_font.ttf", 32)
--- `font:` will show text methods such as `draw`, `measure`, `set_size`, etc.
-
----@type Shader
-local shd = pb.shader.create(vertex_src, fragment_src)
--- `shd:` will show shader methods such as `use`, `set_float`, `set_vec3`, etc.
+```json
+{ "workspace.library": ["/path/to/PudimBasicsOpenGL/luals-addon/PudimBasicsGl/library"] }
 ```
 
+With LuaRocks, the folder is inside `luarocks show --rock-dir pudimbasicsgl`. See [luals-addon/README.md](luals-addon/README.md). The annotations (also in `library/PudimBasicsGl.lua`) are generated from `api/*.lua` and checked against the compiled module by the tests.
 
+The types are named `PudimBasicsGl.Window`, `PudimBasicsGl.Texture`, `PudimBasicsGl.Sound`, `PudimBasicsGl.Font`, `PudimBasicsGl.Shader`, `PudimBasicsGl.Color`... (the short names `Window`, `Texture`... still work). Values returned by the API are typed already; annotate only your own fields:
 
+```lua
+---@class Player
+---@field sprite PudimBasicsGl.Texture
+---@field jump_sfx PudimBasicsGl.Sound
+```
+
+At run time, `print(obj)` shows an object's state: `Texture(64x64)`, `Window(800x600 "My game", current)`, `Sound(42.01s, playing, volume 0.5)`.
 
 ## Installation via LuaRocks
 
@@ -187,6 +175,29 @@ if texture then texture:destroy() end
 pb.window.destroy(window)
 ```
 
+### Main loop with pb.run
+
+Writing the loop yourself (above) gives full control. For small games and prototypes, `pb.run` does the same with callbacks:
+
+```lua
+local pb = require("PudimBasicsGl")
+local x = 100
+
+pb.run {
+    title = "My game", width = 800, height = 600,
+    load = function(window) end,                -- once, after the window exists
+    update = function(dt)                       -- every frame (or every `fixed_dt`)
+        if pb.input.is_key_pressed(pb.input.KEY_RIGHT) then x = x + 200 * dt end
+    end,
+    draw = function(w, h)                       -- between renderer.begin and finish
+        pb.renderer.rect_filled(x, h / 2, 32, 32, pb.renderer.colors.ORANGE)
+    end,
+    draw_ui = function(w, h) end,               -- screen space, after draw
+}
+```
+
+It is a thin layer in Lua over the regular API: `pb.window`, `pb.renderer` and the rest work as usual in the callbacks. Unknown fields are an error (a typo like `updat` does not go unnoticed). All the options are in [docs/api.md](docs/api.md#pb).
+
 ### Input Example
 
 ```lua
@@ -245,108 +256,136 @@ font:destroy()
 
 ## API Reference
 
+The tables below are generated from `api/*.lua`; the full reference, with the parameters, return values and examples of every function, is in [docs/api.md](docs/api.md).
+
+### pb
+
+<!-- api:pb -->
+| Function | Description |
+|---|---|
+| `set_log_level(level)` | Set how much is logged (to stderr) |
+| `get_log_level()` | Current log level |
+| `run(config)` | Optional main loop: opens the window and calls `load`, `update`, `draw` |
+<!-- /api:pb -->
+
 ### pb.window
 
+<!-- api:window -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `create(width, height, title)` | Create a window (becomes the current one), returns window handle |
 | `destroy(window)` | Destroy window and free resources (a new window can be created afterwards) |
 | `should_close(window)` | Check if window should close |
 | `close(window)` | Signal window to close |
 | `swap_buffers(window)` | Present the rendered frame |
 | `poll_events()` | Process window events and start a new input frame (call once per frame) |
-| `get_size(window)` | Get window dimensions |
-| `get_framebuffer_size(window)` | Get drawable size in pixels (larger than `get_size` on HiDPI) |
 | `make_current(window)` | Target this window for drawing, input and UI (multi-window) |
 | `is_current(window)` | Check if this window is the current target |
-| `on_resize(window, fn)` | Call `fn(width, height)` (framebuffer pixels) after a resize; `nil` removes it |
-| `on_focus(window, fn)` | Call `fn(focused)` when the window gains/loses focus |
-| `set_size(window, w, h)` | Set window dimensions |
+| `get_framebuffer_size(window)` | Get drawable size in pixels (larger than `get_size` on HiDPI) |
+| `get_size(window)` | Get window dimensions |
+| `set_size(window, width, height)` | Set window dimensions |
 | `set_title(window, title)` | Change window title |
 | `get_handle(window)` | Get native GLFW handle |
 | `set_vsync(window, enabled)` | Enable/disable VSync |
 | `get_vsync(window)` | Check if VSync is enabled |
-| `set_fullscreen(window, bool)` | Set fullscreen mode |
+| `set_fullscreen(window, fullscreen)` | Set fullscreen mode |
 | `is_fullscreen(window)` | Check if fullscreen |
 | `toggle_fullscreen(window)` | Toggle fullscreen mode |
 | `get_position(window)` | Get window position |
 | `set_position(window, x, y)` | Set window position |
 | `focus(window)` | Focus the window |
 | `is_focused(window)` | Check if window has focus |
-| `set_resizable(window, bool)` | Enable/disable resize |
+| `set_resizable(window, resizable)` | Enable/disable resize |
+| `on_resize(window, fn?)` | Call `fn(width, height)` (framebuffer pixels) after a resize; `nil` removes it |
+| `on_focus(window, fn?)` | Call `fn(focused)` when the window gains/loses focus |
+<!-- /api:window -->
 
 **Multiple windows:** several windows can be open at once. Drawing, `pb.input` and `pb.ui` always target the *current* window (the last one created, or the one passed to `make_current`). Windows share textures, fonts and shaders. When every window is destroyed, textures and shaders become invalid (`is_valid()` returns `false`, drawing them is a no-op); fonts are rebuilt automatically in the next window.
 
 ### pb.renderer
 
+<!-- api:renderer -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `init()` | Create the renderer's GPU objects; returns `true` or `nil, err` (optional, done lazily) |
-| `clear(r, g, b, a)` | Clear screen with color |
+| `clear(r, g, b, a?)` | Clear screen with color |
 | `begin(width, height)` | Begin 2D rendering batch |
 | `finish()` | End rendering batch |
 | `flush()` | Flush without ending batch |
-| `pixel(x, y, color)` | Draw a point |
-| `line(x1, y1, x2, y2, color)` | Draw a line |
-| `rect(x, y, w, h, color)` | Draw rectangle outline |
-| `rect_filled(x, y, w, h, color)` | Draw filled rectangle |
-| `circle(x, y, radius, color)` | Draw circle outline |
-| `circle_filled(x, y, radius, color)` | Draw filled circle |
-| `triangle(...)` | Draw triangle outline |
-| `triangle_filled(...)` | Draw filled triangle |
-| `set_point_size(size)` / `get_point_size()` | Set/get point size for `pixel` |
-| `set_line_width(width)` / `get_line_width()` | Set/get width of lines and outlines (any width, drawn as triangles) |
-| `color(r, g, b, a)` | Create a color table (0.0-1.0 floats or hex) |
-| `color255(r, g, b, a)` | Create a color table from 0-255 integers |
+| `pixel(x, y, r, g?, b?, a?)` | Draw a point |
+| `line(x1, y1, x2, y2, r, g?, b?, a?)` | Draw a line |
+| `rect(x, y, width, height, r, g?, b?, a?)` | Draw rectangle outline |
+| `rect_filled(x, y, width, height, r, g?, b?, a?)` | Draw filled rectangle |
+| `circle(cx, cy, radius, r, g?, b?, a?)` | Draw circle outline |
+| `circle_filled(cx, cy, radius, r, g?, b?, a?)` | Draw filled circle |
+| `triangle(x1, y1, x2, y2, x3, y3, r, g?, b?, a?)` | Draw triangle outline |
+| `triangle_filled(x1, y1, x2, y2, x3, y3, r, g?, b?, a?)` | Draw filled triangle |
+| `set_point_size(size)` | Set the point size of `pixel` |
+| `get_point_size()` | Current point size |
+| `set_line_width(width)` | Set the width of lines and outlines (any width, drawn as triangles) |
+| `get_line_width()` | Current line width |
+| `polyline(points, r, g?, b?, a?)` | Open line through `{x1, y1, x2, y2, ...}` (or `{{x, y}, ...}`) |
+| `polygon(points, r, g?, b?, a?)` | Polygon outline |
+| `polygon_filled(points, r, g?, b?, a?)` | Filled polygon (concave shapes work) |
+| `arc(cx, cy, radius, start_deg, end_deg, r, g?, b?, a?)` | Arc (0° = right, clockwise) |
+| `arc_filled(cx, cy, radius, start_deg, end_deg, r, g?, b?, a?)` | Pie slice (0° = right, clockwise) |
+| `rect_rounded(x, y, w, h, radius, r, g?, b?, a?)` | Rounded rectangle outline |
+| `rect_rounded_filled(x, y, w, h, radius, r, g?, b?, a?)` | Filled rounded rectangle |
+| `set_blend_mode(mode)` | `"alpha"` (default), `"add"`, `"multiply"`, `"premultiplied"` or `"none"` |
+| `get_blend_mode()` | Current blend mode |
+| `set_target(texture?)` | Draw into a render target texture, `nil` = back to the window |
+| `get_target()` | Texture being drawn into, or `nil` for the window |
+| `color(r, g?, b?, a?)` | Create a color table (0.0-1.0 floats or hex) |
+| `color255(r, g, b, a?)` | Create a color table from 0-255 integers |
 | `color_unpack(color)` | Unpack Color table → r, g, b, a (0.0-1.0) |
 | `set_clear_color(r, g, b, a?)` | Set OpenGL clear color state |
-| `enable_depth_test(enabled)` | Enable/disable OpenGL depth testing |
-| `enable_blend(enabled)` | Shortcut for `set_blend_mode("alpha")` / `set_blend_mode("none")` |
-| `set_blend_mode(mode)` / `get_blend_mode()` | `"alpha"` (default), `"add"`, `"multiply"`, `"premultiplied"`, `"none"` |
-| `polyline(points, color)` | Open line through `{x1, y1, x2, y2, ...}` (or `{{x, y}, ...}`) |
-| `polygon(points, color)` / `polygon_filled(points, color)` | Polygon outline / fill (concave shapes work) |
-| `rect_rounded(x, y, w, h, radius, color)` / `rect_rounded_filled(...)` | Rounded rectangle |
-| `arc(cx, cy, radius, start_deg, end_deg, color)` / `arc_filled(...)` | Arc / pie slice (0° = right, clockwise) |
-| `set_target(texture\|nil)` / `get_target()` | Draw into a render target texture, `nil` = back to the window |
+| `enable_depth_test(enable)` | Enable/disable OpenGL depth testing |
+| `enable_blend(enable)` | Shortcut for `set_blend_mode("alpha")` / `set_blend_mode("none")` |
 | `set_viewport(x, y, width, height)` | Set the OpenGL viewport |
 | `get_info()` | Get OpenGL info table (`version`, `renderer`, `vendor`, `glsl_version`) |
-| `begin_ui(screen_width, screen_height)` | Begin screen-space rendering that ignores the camera |
+| `begin_ui(width, height)` | Begin screen-space rendering that ignores the camera |
 | `end_ui()` | End UI mode rendering |
-| `rect_gradient(x, y, w, h, top_color, bottom_color)` | Draw a vertical color gradient rectangle |
+| `rect_gradient(x, y, width, height, top_r, top_g?, top_b?, top_a?, bot_r?, bot_g?, bot_b?, bot_a?)` | Draw a vertical color gradient rectangle |
 | `read_pixel(x, y, screen_height)` | Read a pixel from the framebuffer (returns r, g, b, a) |
-| `colors.WHITE`, `colors.RED`, etc. | Predefined colors |
+<!-- /api:renderer -->
+
+**Predefined colors:** `pb.renderer.colors.WHITE`, `BLACK`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `ORANGE`, `PURPLE`, `GRAY`, `DARK_GRAY`, `LIGHT_GRAY`.
 
 Coordinates and sizes accept fractional values (sub-pixel precision), so movement with a camera or `dt` stays smooth.
 
 ### pb.texture
 
+<!-- api:texture -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `load(filepath)` | Load texture from file (PNG, JPG, BMP, TGA) |
-| `load_with_colorkey(filepath, hex_color)` | Load texture and make a specific color transparent |
-| `create(w, h, data?)` | Create texture with optional RGBA data |
-| `create_target(w, h)` | Create an empty texture to draw into (`renderer.set_target`) |
+| `load_with_colorkey(filepath, r, g, b)` | Load texture and make a specific color transparent |
+| `create(width, height, data?)` | Create texture with optional RGBA data |
 | `flush()` | Flush pending texture draws |
+| `create_target(width, height)` | Create an empty texture to draw into (`renderer.set_target`) |
+<!-- /api:texture -->
 
 #### Texture Methods
 
+<!-- api:Texture -->
 | Method | Description |
-|--------|-------------|
-| `texture:draw(x, y, w?, h?)` | Draw at position |
-| `texture:draw_tinted(x, y, w, h, r, g, b, a?)` | Draw with color tint |
-| `texture:draw_rotated(x, y, w, h, angle)` | Draw rotated (degrees) |
-| `texture:draw_ex(x, y, w, h, angle, ox, oy, r, g, b, a?)` | Full control draw |
-| `texture:draw_region(x, y, w, h, sx, sy, sw, sh)` | Draw sprite sheet region |
-| `texture:draw_region_ex(...)` | Region with rotation/tint |
+|---|---|
+| `texture:draw(x, y, width?, height?)` | Draw at position |
+| `texture:draw_tinted(x, y, width, height, r, g, b, a?)` | Draw with color tint |
+| `texture:draw_rotated(x, y, width, height, angle)` | Draw rotated (degrees) |
+| `texture:draw_ex(x, y, width, height, angle, origin_x?, origin_y?, r?, g?, b?, a?)` | Full control draw |
+| `texture:draw_region(x, y, width, height, src_x, src_y, src_width, src_height)` | Draw sprite sheet region |
+| `texture:draw_region_ex(x, y, width, height, src_x, src_y, src_width, src_height, angle?, origin_x?, origin_y?, r?, g?, b?, a?)` | Region with rotation/tint |
+| `texture:draw_quad(points, uvs?, r?, g?, b?, a?)` | Draw any 4 corners with any UVs |
 | `texture:get_size()` | Get width, height |
 | `texture:get_width()` | Get width |
 | `texture:get_height()` | Get height |
-| `texture:destroy()` | Free texture resources |
+| `texture:set_filter(filter)` | Pixel-art or smooth scaling |
+| `texture:set_wrap(wrap)` | What UVs outside 0..1 show |
 | `texture:is_valid()` | `false` after `destroy()` or once all windows are gone |
 | `texture:is_target()` | `true` for render targets |
-| `texture:set_filter("nearest"\|"linear")` | Pixel-art or smooth scaling |
-| `texture:set_wrap("clamp"\|"repeat"\|"mirror")` | What UVs outside 0..1 show |
-| `texture:draw_quad(points, uvs?, r?, g?, b?, a?)` | Draw any 4 corners with any UVs |
+| `texture:destroy()` | Free texture resources |
+<!-- /api:Texture -->
 
 Render target example:
 
@@ -365,8 +404,9 @@ pb.renderer.finish()
 
 ### pb.input
 
+<!-- api:input -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `is_key_pressed(key)` | Check if a key is currently held down |
 | `is_key_released(key)` | Check if a key is not held down |
 | `is_mouse_button_pressed(button)` | Check if a mouse button is held down |
@@ -374,16 +414,26 @@ pb.renderer.finish()
 | `set_mouse_position(x, y)` | Set cursor position |
 | `set_cursor_visible(visible)` | Show/hide the cursor |
 | `set_cursor_locked(locked)` | Lock/unlock cursor (FPS-style) |
-| `is_key_just_pressed(key)` / `is_key_just_released(key)` | `true` only in the frame the key went down / up |
+| `is_key_just_pressed(key)` | `true` only in the frame the key went down |
+| `is_key_just_released(key)` | `true` only in the frame the key went up |
 | `is_key_repeated(key)` | Went down or was auto-repeated by the OS this frame |
-| `is_mouse_button_just_pressed(b)` / `is_mouse_button_just_released(b)` | Same for mouse buttons |
+| `is_mouse_button_just_pressed(button)` | `true` only in the frame the button went down |
+| `is_mouse_button_just_released(button)` | `true` only in the frame the button went up |
 | `get_scroll()` | Wheel/touchpad movement this frame (dx, dy) |
 | `get_text()` | UTF-8 text typed this frame |
-| `inject_key`, `inject_mouse_button`, `inject_mouse_position`, `inject_scroll`, `inject_text` | Simulate input (tests, replays, on-screen controls) |
+| `inject_key(key, down)` | Simulate a key event (tests, replays, on-screen controls) |
+| `inject_mouse_button(button, down)` | Simulate a mouse button event |
+| `inject_mouse_position(x, y)` | Simulate the mouse moving to (x, y) |
+| `inject_scroll(dx, dy?)` | Simulate wheel movement |
+| `inject_text(text)` | Simulate typed text (UTF-8) |
 | `get_gamepads()` | Ids of connected gamepads (starting at 1) |
-| `is_gamepad_connected(id)` / `get_gamepad_name(id)` | Gamepad info |
+| `is_gamepad_connected(id?)` | Check if a gamepad is connected |
+| `get_gamepad_name(id?)` | Gamepad name, or `nil` |
 | `get_gamepad_axis(id, axis)` | Stick/trigger value (-1..1) |
-| `is_gamepad_button_pressed(id, b)` / `_just_pressed` / `_just_released` | Gamepad buttons |
+| `is_gamepad_button_pressed(id, button)` | Gamepad buttons |
+| `is_gamepad_button_just_pressed(id, button)` | `true` only in the frame the button went down. |
+| `is_gamepad_button_just_released(id, button)` | `true` only in the frame the button went up. |
+<!-- /api:input -->
 
 A frame is the time between two `pb.window.poll_events()` calls, so call it once per frame.
 
@@ -399,103 +449,124 @@ A frame is the time between two `pb.window.poll_events()` calls, so call it once
 
 ### pb.audio
 
+<!-- api:audio -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `load(filepath, options?)` | Load audio file (WAV, MP3, FLAC), returns Sound. `options = { stream = true, group = g }` |
 | `new_group()` | Create a volume group (e.g. music / sfx) with `set_volume`, `get_volume`, `pause`, `resume`, `is_paused`, `destroy` |
 | `set_master_volume(volume)` | Set master volume (0.0–2.0) |
 | `get_master_volume()` | Get current master volume |
 | `shutdown()` | Shutdown audio engine |
+<!-- /api:audio -->
 
 #### Sound Methods
 
+<!-- api:Sound -->
 | Method | Description |
-|--------|-------------|
+|---|---|
 | `sound:play()` | Play from the beginning |
 | `sound:stop()` | Stop and rewind |
 | `sound:pause()` | Pause at current position |
 | `sound:resume()` | Resume from paused position |
 | `sound:is_playing()` | Check if playing |
-| `sound:set_looping(bool)` | Enable/disable looping |
+| `sound:set_looping(loop)` | Enable/disable looping |
 | `sound:is_looping()` | Check if looping |
-| `sound:set_volume(vol)` | Set volume (0.0 = silent, 1.0 = normal) |
+| `sound:set_volume(volume)` | Set volume (0.0 = silent, 1.0 = normal) |
 | `sound:get_volume()` | Get current volume |
 | `sound:set_pitch(pitch)` | Set pitch (1.0 = normal, 0.5 = slow, 2.0 = fast) |
 | `sound:get_pitch()` | Get current pitch |
-| `sound:set_pan(pan)` / `sound:get_pan()` | Stereo position (-1 left, 0 center, 1 right) |
-| `sound:get_duration()` / `sound:get_position()` | Length and position in seconds |
+| `sound:set_pan(pan)` | Stereo position (-1 left, 0 center, 1 right) |
+| `sound:get_pan()` | Current stereo position |
+| `sound:get_duration()` | Length in seconds |
+| `sound:get_position()` | Playback position in seconds |
 | `sound:seek(seconds)` | Jump to a position |
 | `sound:is_streamed()` | Loaded with `stream = true` |
 | `sound:destroy()` | Free sound resources |
+<!-- /api:Sound -->
 
 ### pb.text
 
+<!-- api:text -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `load(filepath, size?)` | Load a TrueType font (.ttf) at pixel size (default 24), returns Font |
 | `flush()` | Flush pending text draws |
+<!-- /api:text -->
 
 #### Font Methods
 
+<!-- api:Font -->
 | Method | Description |
-|--------|-------------|
-| `font:draw(text, x, y, color)` | Draw UTF-8 text at position with color (Latin with accents, `€`, dashes and quotes; other characters show as `?`) |
+|---|---|
+| `font:draw(text, x, y, r, g?, b?, a?)` | Draw UTF-8 text at position with color (Latin with accents, `€`, dashes and quotes; other characters show as `?`) |
 | `font:measure(text)` | Get text width and height without drawing |
 | `font:set_size(size)` | Change font size (re-rasterizes atlas) |
 | `font:get_size()` | Get current font size in pixels |
 | `font:get_line_height()` | Get line height in pixels |
 | `font:destroy()` | Free font resources |
+<!-- /api:Font -->
 
 ### pb.math
 
+<!-- api:math -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `lerp(a, b, t)` | Linear interpolation |
-| `clamp(val, min, max)` | Clamp value between min and max |
-| `radians(deg)` | Convert degrees to radians |
-| `degrees(rad)` | Convert radians to degrees |
-| `vec2(x, y)` | Create a 2D vector `{x, y}` |
-| `vec3(x, y, z)` | Create a 3D vector `{x, y, z}` |
-| `vec4(x, y, z, w)` | Create a 4D vector `{x, y, z, w}` |
-| `vec_add(a, b)` | Add vectors |
-| `vec_sub(a, b)` | Subtract vectors |
-| `vec_scale(v, s)` | Scale vector by scalar |
+| `clamp(value, min, max)` | Clamp value between min and max |
+| `radians(degrees)` | Convert degrees to radians |
+| `degrees(radians)` | Convert radians to degrees |
+| `vec2(x?, y?)` | Create a 2D vector `{x, y}` |
+| `vec3(x?, y?, z?)` | Create a 3D vector `{x, y, z}` |
+| `vec4(x?, y?, z?, w?)` | Create a 4D vector `{x, y, z, w}` |
+| `vec_add(v1, v2)` | Add vectors |
+| `vec_sub(v1, v2)` | Subtract vectors |
+| `vec_scale(v, scalar)` | Scale vector by scalar |
 | `vec_length(v)` | Calculate vector length |
 | `vec_normalize(v)` | Normalize vector |
-| `vec_dot(a, b)` | Dot product of vectors |
+| `vec_dot(v1, v2)` | Dot product of vectors |
+<!-- /api:math -->
 
 **Constants:** `pb.math.PI`, `pb.math.TAU`, `pb.math.HALF_PI`
 
 ### pb.studio
 
+<!-- api:studio -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `list_dir(path)` | Returns a table of file names in the directory |
 | `get_file_modified_time(path)` | Get file modification timestamp (useful for hot-reload) |
-| `copy_file(src, dst)` | Copy a file from src to dst |
+| `copy_file(src, dest)` | Copy a file from src to dst |
 | `make_dir(path)` | Create a directory and its parents |
 | `exists(path)` | `true/false` plus `"file"` or `"directory"` |
 | `watch(paths)` | File watcher: `watcher:poll()` returns the files changed since the last poll |
+<!-- /api:studio -->
 
 ### pb.ui
 
 Immediate-mode GUI widgets. First call `set_font` before the first frame.
 
+<!-- api:ui -->
 | Function | Description |
-|----------|-------------|
-| `set_font(font)` | Set the font used by UI widgets |
+|---|---|
+| `set_font(font?)` | Set the font used by UI widgets (`nil` clears) |
 | `begin_frame()` | Begin a new UI frame (reads mouse state automatically) |
 | `end_frame()` | End current UI frame and draw everything |
-| `label(text, x, y, color)` | Draw a text label |
-| `panel(title, x, y, w, h)` | Draw a background panel with title |
-| `button(id, label, x, y, w, h, color)` | Draw an interactive button (returns true if clicked) |
-| `slider(id, label, x, y, w, h, val, min, max)` | Draw an interactive slider (returns updated value) |
+| `label(text, x?, y?, r?, g?, b?, a?)` | Draw a text label |
+| `panel(title?, x, y, w, h)` | Draw a background panel with title |
+| `button(id, label, x?, y?, w?, h?, r?, g?, b?)` | Draw an interactive button (returns true if clicked) |
+| `slider(id, label, x?, y?, w?, h?, value, min, max)` | Draw an interactive slider (returns updated value) |
 | `checkbox(id, label, checked, x?, y?, size?)` | Checkbox (returns the new state) |
 | `text_input(id, text, x?, y?, w?, h?)` | Text field (returns text, changed, submitted) |
-| `begin_layout(x?, y?, w?, opts?)` / `end_layout()` | Automatic column/row layout; widgets without coordinates take the next slot |
-| `layout_next(w?, h?)` / `spacer(size?)` | Reserve a slot / add space |
-| `get_focus()` / `set_focus(id)` / `wants_keyboard()` | Keyboard focus (Tab, Shift+Tab, Enter/Space, arrows, Esc) |
-| `set_theme(t)` / `get_theme()` | Colors, spacing and `corner_radius` |
+| `begin_layout(x?, y?, w?, options?)` | Automatic column/row layout; widgets without coordinates take the next slot |
+| `end_layout()` | End the innermost layout (returns the size used) |
+| `layout_next(w?, h?)` | Reserve the next slot (for custom drawing) |
+| `spacer(size?)` | Empty space in the layout |
+| `get_focus()` | Id of the widget with keyboard focus (Tab, Shift+Tab, Enter/Space, arrows, Esc) |
+| `set_focus(id?)` | Give keyboard focus to a widget (`nil` clears) |
+| `wants_keyboard()` | `true` while a text input has focus (skip game shortcuts) |
+| `set_theme(theme?)` | Change colors, spacing and `corner_radius` |
+| `get_theme()` | Copy of the current theme |
+<!-- /api:ui -->
 
 Every widget also accepts an options table, e.g. `pb.ui.button{ id = "ok", label = "OK" }`. `panel` returns its content area:
 
@@ -510,16 +581,19 @@ pb.ui.end_layout()
 
 ### pb.shader
 
+<!-- api:shader -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `create(vertex_src, fragment_src)` | Compile a shader from GLSL source strings, returns Shader |
 | `load(vertex_path, fragment_path)` | Load and compile shader from files, returns Shader (supports `shader:reload()` and `shader:reload_if_changed()`) |
 | `unuse()` | Return to the built-in shaders |
+<!-- /api:shader -->
 
 #### Shader Methods
 
+<!-- api:Shader -->
 | Method | Description |
-|--------|-------------|
+|---|---|
 | `shader:use()` | Draw primitives and textures with this shader until `unuse()` |
 | `shader:unuse()` | Return to the built-in shaders |
 | `shader:set_int(name, value)` | Set an integer uniform |
@@ -527,25 +601,31 @@ pb.ui.end_layout()
 | `shader:set_vec2(name, x, y)` | Set a vec2 uniform |
 | `shader:set_vec3(name, x, y, z)` | Set a vec3 uniform |
 | `shader:set_vec4(name, x, y, z, w)` | Set a vec4 uniform |
-| `shader:set_mat4(name, {m1..m16})` | Set a mat4 uniform (16 floats, column-major) |
+| `shader:set_mat4(name, matrix)` | Set a mat4 uniform (16 floats, column-major) |
 | `shader:get_id()` | Get the OpenGL program ID |
 | `shader:is_valid()` | Check if the shader compiled successfully |
+| `shader:reload()` | Rebuild a shader made with `shader.load` from its files. |
+| `shader:reload_if_changed()` | `true` if its files changed and it was rebuilt, `false` if unchanged, `nil, err` if the edit does not compile (reported once per change) |
 | `shader:destroy()` | Free shader GPU resources |
+<!-- /api:Shader -->
 
 ### pb.time
 
+<!-- api:time -->
 | Function | Description |
-|----------|-------------|
-| `update()` | Update time system (call once per frame) |
-| `delta()` | Get time since last frame |
+|---|---|
 | `get()` | Get total time since init |
+| `delta()` | Get time since last frame |
+| `update()` | Update time system (call once per frame) |
 | `fps()` | Get current FPS |
-| `sleep(seconds)` | Busy-wait sleep |
+| `sleep(seconds)` | Pause the program (real sleep, no busy-wait) |
+<!-- /api:time -->
 
 ### pb.camera
 
+<!-- api:camera -->
 | Function | Description |
-|----------|-------------|
+|---|---|
 | `set_position(x, y)` | Set camera world offset (0,0 = no offset) |
 | `get_position()` | Get camera position → x, y |
 | `move(dx, dy)` | Move camera by delta |
@@ -553,16 +633,19 @@ pb.ui.end_layout()
 | `get_zoom()` | Get current zoom level |
 | `set_rotation(angle)` | Set rotation in degrees |
 | `get_rotation()` | Get rotation in degrees |
-| `look_at(x, y, sw, sh)` | Center camera on world point |
+| `look_at(x, y, screen_width, screen_height)` | Center camera on world point |
 | `reset()` | Reset to defaults (pos=0,0  zoom=1  rot=0) |
 | `screen_to_world(sx, sy)` | Convert screen → world coordinates |
 | `world_to_screen(wx, wy)` | Convert world → screen coordinates |
+<!-- /api:camera -->
 
 ### Color Format
 
 Colors can be passed as:
 - Table: `{r=1.0, g=0.5, b=0.0, a=1.0}`
 - Individual values: `r, g, b, a` (alpha optional, defaults to 1.0)
+
+The drawing functions read the named fields only: a list such as `{1, 0, 0}` is not a color there (it draws black). `pb.ui` options, `ui.set_theme` and `pb.run`'s `clear_color` accept both forms.
 
 ### Shader Example
 
@@ -679,10 +762,15 @@ Each `tests/test_*.lua` file is a standalone script using `tests/helper.lua`; re
 
 For a LuaRocks build of the current checkout use `luarocks make rockspecs/pudimbasicsgl-scm-1.rockspec`.
 
+### Changing the API
+
+The API is described once, in `api/*.lua`. `lua scripts/gen_api.lua` (or `make docs`) generates from it the LuaLS annotations (`library/` and `luals-addon/`), [docs/api.md](docs/api.md) and the API tables of both READMEs. `tests/test_api.lua` fails when a C function, method or constant is not described there (or the other way around), when a constant has a different value, when a generated file is out of date, or when a README, the agent guide or an example uses a `pb.*` function that does not exist. See [api/README.md](api/README.md).
+
 ## Example Scripts
 
 - `examples/main.lua` - Basic rendering demo
 - `examples/minimal.lua` - Minimal example
+- `examples/run_demo.lua` - The optional `pb.run` main loop (callbacks, fixed time step)
 - `examples/texture_demo.lua` - Texture loading and drawing
 - `examples/window_demo.lua` - VSync and window features
 - `examples/input_demo.lua` - Keyboard and mouse input demo

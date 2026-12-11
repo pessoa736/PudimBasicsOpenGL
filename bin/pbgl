@@ -180,11 +180,14 @@ return game
 
 local TEMPLATE_GITIGNORE = "*.log\n"
 
+-- Points the Lua language server at the annotations of the LuaLS addon
+-- (luals-addon/PudimBasicsGl/library), or at library/ in older installs
 local function luarc_json()
-    local library = find_dir("library", "PudimBasicsGl.lua")
+    local library = find_dir("luals-addon/PudimBasicsGl/library", "PudimBasicsGl.lua")
+        or find_dir("library", "PudimBasicsGl.lua")
     if not library then return nil end
-    return string.format('{\n  "runtime.version": "%s",\n  "workspace.library": [ "%s" ]\n}\n',
-        _VERSION, (library:gsub("\\", "/")))
+    return string.format('{\n  "runtime.version": "%s",\n  "workspace.library": [ "%s" ],\n' ..
+        '  "hover.previewFields": 200\n}\n', _VERSION, (library:gsub("\\", "/")))
 end
 
 -- ── Commands ─────────────────────────────────────────────────────────────────

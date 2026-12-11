@@ -13,10 +13,12 @@ Uma biblioteca 2D mínima para Lua usando OpenGL. O PudimBasicsGl foca no essenc
 - [Instalação via LuaRocks](#instalação-via-luarocks)
 - [Logs](#logs)
 - [Uso](#uso)
+  - [Loop principal com pb.run](#loop-principal-com-pbrun)
   - [Exemplo de Input](#exemplo-de-input)
   - [Exemplo de Áudio](#exemplo-de-áudio)
   - [Exemplo de Texto](#exemplo-de-texto)
 - [Referência de API](#referência-de-api)
+  - [pb](#pb)
   - [pb.window](#pbwindow)
   - [pb.renderer](#pbrenderer)
   - [pb.texture](#pbtexture)
@@ -24,6 +26,7 @@ Uma biblioteca 2D mínima para Lua usando OpenGL. O PudimBasicsGl foca no essenc
   - [pb.audio](#pbaudio)
   - [pb.text](#pbtext)
   - [pb.shader](#pbshader)
+  - [pb.math](#pbmath)
   - [pb.studio](#pbstudio)
   - [pb.ui](#pbui)
   - [pb.time](#pbtime)
@@ -71,16 +74,34 @@ Isso cria `PudimBasicsGl.so`, um módulo Lua que você pode carregar com `requir
 
 ## Suporte LSP
 
-As definições LSP (arquivo `PudimBasicsGl.lua`) agora são instaladas automaticamente com o pacote e o módulo tenta carregá-las quando disponíveis — isso permite que editores com `lua-language-server` mostrem autocompletar e tipos sem configuração adicional. Se preferir usar localmente no workspace, adicione `library/` ao caminho da `lua-language-server`:
+`luals-addon/` é um addon para o [lua-language-server](https://luals.github.io/) (extensão "Lua" do VS Code, Neovim, Zed...). Ele dá autocompletar, checagem de tipos e um **hover que mostra o conteúdo de cada objeto**: os métodos de uma `Texture` ou `Window`, os campos de `Color` ou da tabela que `renderer.get_info()` retorna, e o valor de cada constante (`pb.input.KEY_SPACE = 32`).
 
-```json
-// .vscode/settings.json
+Para ativá-lo em todo projeto que faz `require("PudimBasicsGl")` (`settings.json` do usuário no VS Code):
+
+```jsonc
 {
-    "Lua.workspace.library": ["./library"]
+    "Lua.workspace.userThirdParty": ["/caminho/para/PudimBasicsOpenGL/luals-addon"],
+    "Lua.workspace.checkThirdParty": "Ask"
 }
 ```
 
-Ou copie `library/PudimBasicsGl.lua` para a pasta de addons global do `lua-language-server`.
+ou só num projeto, no `.luarc.json` dele (o `pbgl new` já cria esse arquivo):
+
+```json
+{ "workspace.library": ["/caminho/para/PudimBasicsOpenGL/luals-addon/PudimBasicsGl/library"] }
+```
+
+Instalado pelo LuaRocks, a pasta fica dentro de `luarocks show --rock-dir pudimbasicsgl`. Veja [luals-addon/README.md](luals-addon/README.md). As anotações (também em `library/PudimBasicsGl.lua`) são geradas a partir de `api/*.lua` e os testes as conferem com o módulo compilado.
+
+Os tipos se chamam `PudimBasicsGl.Window`, `PudimBasicsGl.Texture`, `PudimBasicsGl.Sound`, `PudimBasicsGl.Font`, `PudimBasicsGl.Shader`, `PudimBasicsGl.Color`... (os nomes curtos `Window`, `Texture`... continuam funcionando). O que a API retorna já vem tipado; anote só os seus próprios campos:
+
+```lua
+---@class Jogador
+---@field sprite PudimBasicsGl.Texture
+---@field som_pulo PudimBasicsGl.Sound
+```
+
+Em tempo de execução, `print(obj)` mostra o estado do objeto: `Texture(64x64)`, `Window(800x600 "Meu jogo", current)`, `Sound(42.01s, playing, volume 0.5)`.
 
 ## Instalação via LuaRocks
 
@@ -155,6 +176,29 @@ if texture then texture:destroy() end
 pb.window.destroy(window)
 ```
 
+### Loop principal com pb.run
+
+Escrever o loop você mesmo (acima) dá controle total. Para jogos pequenos e protótipos, `pb.run` faz o mesmo com callbacks:
+
+```lua
+local pb = require("PudimBasicsGl")
+local x = 100
+
+pb.run {
+    title = "Meu jogo", width = 800, height = 600,
+    load = function(window) end,                -- uma vez, depois que a janela existe
+    update = function(dt)                       -- todo frame (ou a cada `fixed_dt`)
+        if pb.input.is_key_pressed(pb.input.KEY_RIGHT) then x = x + 200 * dt end
+    end,
+    draw = function(w, h)                       -- entre renderer.begin e finish
+        pb.renderer.rect_filled(x, h / 2, 32, 32, pb.renderer.colors.ORANGE)
+    end,
+    draw_ui = function(w, h) end,               -- espaço de tela, depois de draw
+}
+```
+
+É uma camada fina em Lua sobre a API normal: `pb.window`, `pb.renderer` e o resto funcionam como sempre dentro dos callbacks. Campos desconhecidos dão erro (um `updat` digitado errado não passa despercebido). Todas as opções estão em [docs/api.md](docs/api.md#pb).
+
 ### Exemplo de Input
 
 ```lua
@@ -217,104 +261,136 @@ font:destroy()
 
 ## Referência de API
 
+As tabelas abaixo são geradas a partir de `api/*.lua`; a referência completa, com parâmetros, retornos e exemplos de cada função, está em [docs/api.md](docs/api.md) (em inglês).
+
+### pb
+
+<!-- api:pb -->
+| Função | Descrição |
+|---|---|
+| `set_log_level(level)` | Define o quanto é registrado (no stderr) |
+| `get_log_level()` | Nível de log atual |
+| `run(config)` | Loop principal opcional: abre a janela e chama `load`, `update`, `draw` |
+<!-- /api:pb -->
+
 ### pb.window
 
+<!-- api:window -->
 | Função | Descrição |
-|--------|-----------|
+|---|---|
 | `create(width, height, title)` | Cria uma janela (que vira a atual), retorna handle da janela |
 | `destroy(window)` | Destroi a janela e libera recursos (dá para criar outra depois) |
 | `should_close(window)` | Verifica se a janela deve fechar |
 | `close(window)` | Sinaliza que a janela deve fechar |
 | `swap_buffers(window)` | Apresenta o frame renderizado |
 | `poll_events()` | Processa os eventos da janela e inicia um novo frame de input (chame uma vez por frame) |
-| `get_size(window)` | Retorna as dimensões da janela |
-| `get_framebuffer_size(window)` | Retorna o tamanho desenhável em pixels (maior que `get_size` em telas HiDPI) |
 | `make_current(window)` | Faz desenho, input e UI apontarem para esta janela (várias janelas) |
 | `is_current(window)` | Verifica se esta janela é a atual |
-| `on_resize(window, fn)` | Chama `fn(largura, altura)` (pixels do framebuffer) após redimensionar; `nil` remove |
-| `on_focus(window, fn)` | Chama `fn(focada)` quando a janela ganha/perde o foco |
-| `set_size(window, w, h)` | Define as dimensões da janela |
+| `get_framebuffer_size(window)` | Retorna o tamanho desenhável em pixels (maior que `get_size` em telas HiDPI) |
+| `get_size(window)` | Retorna as dimensões da janela |
+| `set_size(window, width, height)` | Define as dimensões da janela |
 | `set_title(window, title)` | Altera o título da janela |
 | `get_handle(window)` | Retorna o handle nativo do GLFW |
 | `set_vsync(window, enabled)` | Habilita/desabilita VSync |
 | `get_vsync(window)` | Verifica se VSync está habilitado |
-| `set_fullscreen(window, bool)` | Define fullscreen |
+| `set_fullscreen(window, fullscreen)` | Define fullscreen |
 | `is_fullscreen(window)` | Verifica se está em fullscreen |
 | `toggle_fullscreen(window)` | Alterna modo fullscreen |
 | `get_position(window)` | Retorna posição da janela |
 | `set_position(window, x, y)` | Define posição da janela |
 | `focus(window)` | Dá foco na janela |
 | `is_focused(window)` | Verifica se a janela tem foco |
-| `set_resizable(window, bool)` | Habilita/desabilita redimensionamento |
+| `set_resizable(window, resizable)` | Habilita/desabilita redimensionamento |
+| `on_resize(window, fn?)` | Chama `fn(largura, altura)` (pixels do framebuffer) após redimensionar; `nil` remove |
+| `on_focus(window, fn?)` | Chama `fn(focada)` quando a janela ganha/perde o foco |
+<!-- /api:window -->
 
 **Várias janelas:** dá para ter mais de uma janela aberta. Desenho, `pb.input` e `pb.ui` sempre usam a janela *atual* (a última criada, ou a passada para `make_current`). As janelas compartilham texturas, fontes e shaders. Quando todas as janelas são destruídas, texturas e shaders ficam inválidos (`is_valid()` retorna `false` e desenhá-los não faz nada); fontes são reconstruídas automaticamente na próxima janela.
 
 ### pb.renderer
 
+<!-- api:renderer -->
 | Função | Descrição |
-|--------|-----------|
+|---|---|
 | `init()` | Cria os objetos de GPU do renderer; retorna `true` ou `nil, erro` (opcional, também é feito sob demanda) |
-| `clear(r, g, b, a)` | Limpa a tela com a cor |
+| `clear(r, g, b, a?)` | Limpa a tela com a cor |
 | `begin(width, height)` | Inicia um batch de render 2D |
 | `finish()` | Finaliza o batch de render |
 | `flush()` | Faz flush sem terminar o batch |
-| `pixel(x, y, color)` | Desenha um ponto |
-| `line(x1, y1, x2, y2, color)` | Desenha uma linha |
-| `rect(x, y, w, h, color)` | Desenha contorno de retângulo |
-| `rect_filled(x, y, w, h, color)` | Desenha retângulo preenchido |
-| `circle(x, y, radius, color)` | Desenha contorno de círculo |
-| `circle_filled(x, y, radius, color)` | Desenha círculo preenchido |
-| `triangle(...)` | Desenha contorno de triângulo |
-| `triangle_filled(...)` | Desenha triângulo preenchido |
-| `set_point_size(size)` / `get_point_size()` | Define/retorna o tamanho dos pontos de `pixel` |
-| `set_line_width(width)` / `get_line_width()` | Define/retorna a largura de linhas e contornos (qualquer largura, desenhada com triângulos) |
-| `color(r, g, b, a)` | Cria uma tabela de cor (floats 0.0-1.0 ou hex) |
-| `color255(r, g, b, a)` | Cria uma tabela de cor a partir de inteiros 0-255 |
+| `pixel(x, y, r, g?, b?, a?)` | Desenha um ponto |
+| `line(x1, y1, x2, y2, r, g?, b?, a?)` | Desenha uma linha |
+| `rect(x, y, width, height, r, g?, b?, a?)` | Desenha contorno de retângulo |
+| `rect_filled(x, y, width, height, r, g?, b?, a?)` | Desenha retângulo preenchido |
+| `circle(cx, cy, radius, r, g?, b?, a?)` | Desenha contorno de círculo |
+| `circle_filled(cx, cy, radius, r, g?, b?, a?)` | Desenha círculo preenchido |
+| `triangle(x1, y1, x2, y2, x3, y3, r, g?, b?, a?)` | Desenha contorno de triângulo |
+| `triangle_filled(x1, y1, x2, y2, x3, y3, r, g?, b?, a?)` | Desenha triângulo preenchido |
+| `set_point_size(size)` | Define o tamanho dos pontos de `pixel` |
+| `get_point_size()` | Tamanho atual dos pontos |
+| `set_line_width(width)` | Define a largura de linhas e contornos (qualquer largura, desenhada com triângulos) |
+| `get_line_width()` | Largura atual das linhas |
+| `polyline(points, r, g?, b?, a?)` | Linha aberta por `{x1, y1, x2, y2, ...}` (ou `{{x, y}, ...}`) |
+| `polygon(points, r, g?, b?, a?)` | Contorno de polígono |
+| `polygon_filled(points, r, g?, b?, a?)` | Polígono preenchido (côncavos funcionam) |
+| `arc(cx, cy, radius, start_deg, end_deg, r, g?, b?, a?)` | Arco (0° = direita, sentido horário) |
+| `arc_filled(cx, cy, radius, start_deg, end_deg, r, g?, b?, a?)` | Fatia preenchida (0° = direita, sentido horário) |
+| `rect_rounded(x, y, w, h, radius, r, g?, b?, a?)` | Contorno de retângulo arredondado |
+| `rect_rounded_filled(x, y, w, h, radius, r, g?, b?, a?)` | Retângulo arredondado preenchido |
+| `set_blend_mode(mode)` | `"alpha"` (padrão), `"add"`, `"multiply"`, `"premultiplied"` ou `"none"` |
+| `get_blend_mode()` | Modo de blend atual |
+| `set_target(texture?)` | Desenha numa textura (render target); `nil` volta para a janela |
+| `get_target()` | Textura em que se desenha, ou `nil` para a janela |
+| `color(r, g?, b?, a?)` | Cria uma tabela de cor (floats 0.0-1.0 ou hex) |
+| `color255(r, g, b, a?)` | Cria uma tabela de cor a partir de inteiros 0-255 |
 | `color_unpack(color)` | Desempacota Color → r, g, b, a (0.0-1.0) |
 | `set_clear_color(r, g, b, a?)` | Define o estado da cor de limpeza do OpenGL |
-| `enable_depth_test(enabled)` | Habilita/desabilita depth test do OpenGL |
-| `enable_blend(enabled)` | Atalho para `set_blend_mode("alpha")` / `set_blend_mode("none")` |
-| `set_blend_mode(modo)` / `get_blend_mode()` | `"alpha"` (padrão), `"add"`, `"multiply"`, `"premultiplied"`, `"none"` |
-| `polyline(pontos, cor)` | Linha aberta por `{x1, y1, x2, y2, ...}` (ou `{{x, y}, ...}`) |
-| `polygon(pontos, cor)` / `polygon_filled(pontos, cor)` | Contorno / preenchimento de polígono (côncavos funcionam) |
-| `rect_rounded(x, y, w, h, raio, cor)` / `rect_rounded_filled(...)` | Retângulo arredondado |
-| `arc(cx, cy, raio, inicio_graus, fim_graus, cor)` / `arc_filled(...)` | Arco / fatia (0° = direita, sentido horário) |
-| `set_target(textura\|nil)` / `get_target()` | Desenha numa textura (render target); `nil` volta para a janela |
+| `enable_depth_test(enable)` | Habilita/desabilita depth test do OpenGL |
+| `enable_blend(enable)` | Atalho para `set_blend_mode("alpha")` / `set_blend_mode("none")` |
 | `set_viewport(x, y, width, height)` | Define o viewport do OpenGL |
 | `get_info()` | Retorna tabela com info OpenGL (`version`, `renderer`, `vendor`, `glsl_version`) |
+| `begin_ui(width, height)` | Inicia o modo UI (espaço de tela, ignora a câmera) |
+| `end_ui()` | Encerra o modo UI |
+| `rect_gradient(x, y, width, height, top_r, top_g?, top_b?, top_a?, bot_r?, bot_g?, bot_b?, bot_a?)` | Retângulo com gradiente vertical |
 | `read_pixel(x, y, screen_height)` | Lê um pixel do framebuffer (retorna r, g, b, a) |
-| `colors.WHITE`, `colors.RED`, etc. | Cores pré-definidas |
+<!-- /api:renderer -->
+
+**Cores prontas:** `pb.renderer.colors.WHITE`, `BLACK`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `ORANGE`, `PURPLE`, `GRAY`, `DARK_GRAY`, `LIGHT_GRAY`.
 
 Coordenadas e tamanhos aceitam valores fracionários (precisão sub-pixel), então movimento com câmera ou `dt` fica suave.
 
 ### pb.texture
 
+<!-- api:texture -->
 | Função | Descrição |
-|--------|-----------|
+|---|---|
 | `load(filepath)` | Carrega textura de arquivo (PNG, JPG, BMP, TGA) |
-| `create(w, h, data?)` | Cria textura com dados RGBA opcionais |
-| `create_target(w, h)` | Cria uma textura vazia para desenhar nela (`renderer.set_target`) |
+| `load_with_colorkey(filepath, r, g, b)` | Carrega textura e torna uma cor (r, g, b) transparente |
+| `create(width, height, data?)` | Cria textura com dados RGBA opcionais |
 | `flush()` | Faz flush de desenhos de textura pendentes |
+| `create_target(width, height)` | Cria uma textura vazia para desenhar nela (`renderer.set_target`) |
+<!-- /api:texture -->
 
 #### Métodos da Texture
 
+<!-- api:Texture -->
 | Método | Descrição |
-|--------|-----------|
-| `texture:draw(x, y, w?, h?)` | Desenha na posição |
-| `texture:draw_tinted(x, y, w, h, r, g, b, a?)` | Desenha com tint |
-| `texture:draw_rotated(x, y, w, h, angle)` | Desenha rotacionado (graus) |
-| `texture:draw_ex(x, y, w, h, angle, ox, oy, r, g, b, a?)` | Desenho com controle total |
-| `texture:draw_region(x, y, w, h, sx, sy, sw, sh)` | Desenha região de sprite sheet |
-| `texture:draw_region_ex(...)` | Região com rotação/tint |
+|---|---|
+| `texture:draw(x, y, width?, height?)` | Desenha na posição |
+| `texture:draw_tinted(x, y, width, height, r, g, b, a?)` | Desenha com tint |
+| `texture:draw_rotated(x, y, width, height, angle)` | Desenha rotacionado (graus) |
+| `texture:draw_ex(x, y, width, height, angle, origin_x?, origin_y?, r?, g?, b?, a?)` | Desenho com controle total |
+| `texture:draw_region(x, y, width, height, src_x, src_y, src_width, src_height)` | Desenha região de sprite sheet |
+| `texture:draw_region_ex(x, y, width, height, src_x, src_y, src_width, src_height, angle?, origin_x?, origin_y?, r?, g?, b?, a?)` | Região com rotação/tint |
+| `texture:draw_quad(points, uvs?, r?, g?, b?, a?)` | Desenha 4 cantos quaisquer com UVs quaisquer |
 | `texture:get_size()` | Retorna largura e altura |
 | `texture:get_width()` | Retorna largura |
 | `texture:get_height()` | Retorna altura |
-| `texture:destroy()` | Libera recursos da textura |
-| `texture:is_valid()` | `false` depois de `destroy()` ou quando todas as janelas foram fechadas |
+| `texture:set_filter(filter)` | Escala pixel art ou suave |
+| `texture:set_wrap(wrap)` | O que UVs fora de 0..1 mostram |
+| `texture:is_valid()` | `false` depois de `destroy()` ou quando todas as janelas fecharam |
 | `texture:is_target()` | `true` para render targets |
-| `texture:set_filter("nearest"\|"linear")` | Escala pixel art ou suave |
-| `texture:set_wrap("clamp"\|"repeat"\|"mirror")` | O que aparece com UVs fora de 0..1 |
-| `texture:draw_quad(pontos, uvs?, r?, g?, b?, a?)` | Desenha quaisquer 4 cantos com quaisquer UVs |
+| `texture:destroy()` | Libera recursos da textura |
+<!-- /api:Texture -->
 
 Exemplo de render target (jogo em baixa resolução escalado para a janela):
 
@@ -333,8 +409,9 @@ pb.renderer.finish()
 
 ### pb.input
 
+<!-- api:input -->
 | Função | Descrição |
-|--------|----------|
+|---|---|
 | `is_key_pressed(key)` | Verifica se uma tecla está pressionada |
 | `is_key_released(key)` | Verifica se uma tecla não está pressionada |
 | `is_mouse_button_pressed(button)` | Verifica se um botão do mouse está pressionado |
@@ -342,16 +419,26 @@ pb.renderer.finish()
 | `set_mouse_position(x, y)` | Define posição do cursor |
 | `set_cursor_visible(visible)` | Mostra/esconde o cursor |
 | `set_cursor_locked(locked)` | Trava/destrava cursor (estilo FPS) |
-| `is_key_just_pressed(key)` / `is_key_just_released(key)` | `true` só no frame em que a tecla desceu / subiu |
+| `is_key_just_pressed(key)` | `true` só no frame em que a tecla desceu |
+| `is_key_just_released(key)` | `true` só no frame em que a tecla subiu |
 | `is_key_repeated(key)` | Desceu ou foi repetida pelo sistema neste frame |
-| `is_mouse_button_just_pressed(b)` / `is_mouse_button_just_released(b)` | Igual, para botões do mouse |
+| `is_mouse_button_just_pressed(button)` | `true` só no frame em que o botão desceu |
+| `is_mouse_button_just_released(button)` | `true` só no frame em que o botão subiu |
 | `get_scroll()` | Movimento da roda/touchpad neste frame (dx, dy) |
 | `get_text()` | Texto UTF-8 digitado neste frame |
-| `inject_key`, `inject_mouse_button`, `inject_mouse_position`, `inject_scroll`, `inject_text` | Simulam input (testes, replays, controles na tela) |
+| `inject_key(key, down)` | Simula uma tecla (testes, replays, controles na tela) |
+| `inject_mouse_button(button, down)` | Simula um botão do mouse |
+| `inject_mouse_position(x, y)` | Simula o mouse indo para (x, y) |
+| `inject_scroll(dx, dy?)` | Simula a rodinha do mouse |
+| `inject_text(text)` | Simula texto digitado (UTF-8) |
 | `get_gamepads()` | Ids dos gamepads conectados (a partir de 1) |
-| `is_gamepad_connected(id)` / `get_gamepad_name(id)` | Informações do gamepad |
-| `get_gamepad_axis(id, eixo)` | Valor de analógico/gatilho (-1..1) |
-| `is_gamepad_button_pressed(id, b)` / `_just_pressed` / `_just_released` | Botões do gamepad |
+| `is_gamepad_connected(id?)` | Verifica se um gamepad está conectado |
+| `get_gamepad_name(id?)` | Nome do gamepad, ou `nil` |
+| `get_gamepad_axis(id, axis)` | Valor de analógico/gatilho (-1..1) |
+| `is_gamepad_button_pressed(id, button)` | Botões do gamepad |
+| `is_gamepad_button_just_pressed(id, button)` | `true` só no frame em que o botão do gamepad desceu |
+| `is_gamepad_button_just_released(id, button)` | `true` só no frame em que o botão do gamepad subiu |
+<!-- /api:input -->
 
 Um frame é o intervalo entre duas chamadas de `pb.window.poll_events()`, então chame-a uma vez por frame.
 
@@ -367,67 +454,80 @@ Um frame é o intervalo entre duas chamadas de `pb.window.poll_events()`, então
 
 ### pb.audio
 
+<!-- api:audio -->
 | Função | Descrição |
-|--------|----------|
-| `load(filepath, opcoes?)` | Carrega arquivo de áudio (WAV, MP3, FLAC), retorna Sound. `opcoes = { stream = true, group = g }` |
+|---|---|
+| `load(filepath, options?)` | Carrega arquivo de áudio (WAV, MP3, FLAC), retorna Sound. `opcoes = { stream = true, group = g }` |
 | `new_group()` | Cria um grupo de volume (ex.: música / efeitos) com `set_volume`, `get_volume`, `pause`, `resume`, `is_paused`, `destroy` |
 | `set_master_volume(volume)` | Define volume master (0.0–2.0) |
 | `get_master_volume()` | Retorna volume master atual |
 | `shutdown()` | Encerra o engine de áudio |
+<!-- /api:audio -->
 
 #### Métodos do Sound
 
+<!-- api:Sound -->
 | Método | Descrição |
-|--------|----------|
+|---|---|
 | `sound:play()` | Toca do início |
 | `sound:stop()` | Para e rebobina |
 | `sound:pause()` | Pausa na posição atual |
 | `sound:resume()` | Retoma de onde pausou |
 | `sound:is_playing()` | Verifica se está tocando |
-| `sound:set_looping(bool)` | Habilita/desabilita loop |
+| `sound:set_looping(loop)` | Habilita/desabilita loop |
 | `sound:is_looping()` | Verifica se está em loop |
-| `sound:set_volume(vol)` | Define volume (0.0 = mudo, 1.0 = normal) |
+| `sound:set_volume(volume)` | Define volume (0.0 = mudo, 1.0 = normal) |
 | `sound:get_volume()` | Retorna volume atual |
 | `sound:set_pitch(pitch)` | Define pitch (1.0 = normal, 0.5 = lento, 2.0 = rápido) |
 | `sound:get_pitch()` | Retorna pitch atual |
-| `sound:set_pan(pan)` / `sound:get_pan()` | Posição estéreo (-1 esquerda, 0 centro, 1 direita) |
-| `sound:get_duration()` / `sound:get_position()` | Duração e posição em segundos |
-| `sound:seek(segundos)` | Pula para uma posição |
+| `sound:set_pan(pan)` | Posição estéreo (-1 esquerda, 0 centro, 1 direita) |
+| `sound:get_pan()` | Posição estéreo atual |
+| `sound:get_duration()` | Duração em segundos |
+| `sound:get_position()` | Posição de reprodução em segundos |
+| `sound:seek(seconds)` | Pula para uma posição |
 | `sound:is_streamed()` | Carregado com `stream = true` |
 | `sound:destroy()` | Libera recursos do som |
+<!-- /api:Sound -->
 
 ### pb.text
 
+<!-- api:text -->
 | Função | Descrição |
-|--------|-----------|
+|---|---|
 | `load(filepath, size?)` | Carrega fonte TrueType (.ttf) no tamanho em pixels (padrão 24), retorna Font |
 | `flush()` | Faz flush de desenhos de texto pendentes |
+<!-- /api:text -->
 
 #### Métodos da Font
 
+<!-- api:Font -->
 | Método | Descrição |
-|--------|-----------|
-| `font:draw(text, x, y, color)` | Desenha texto UTF-8 na posição com cor (latim com acentos, `€`, travessões e aspas; outros caracteres aparecem como `?`) |
+|---|---|
+| `font:draw(text, x, y, r, g?, b?, a?)` | Desenha texto UTF-8 na posição com cor (latim com acentos, `€`, travessões e aspas; outros caracteres aparecem como `?`) |
 | `font:measure(text)` | Retorna largura e altura do texto sem desenhar |
 | `font:set_size(size)` | Altera tamanho da fonte (re-rasteriza atlas) |
 | `font:get_size()` | Retorna tamanho atual da fonte em pixels |
 | `font:get_line_height()` | Retorna altura da linha em pixels |
 | `font:destroy()` | Libera recursos da fonte |
+<!-- /api:Font -->
 
 A ordem entre primitivas, texturas e texto é preservada automaticamente (o batch anterior é desenhado quando o tipo muda).
 
 ### pb.shader
 
+<!-- api:shader -->
 | Função | Descrição |
-|--------|-----------|
+|---|---|
 | `create(vertex_src, fragment_src)` | Compila shader de strings GLSL, retorna Shader |
 | `load(vertex_path, fragment_path)` | Carrega e compila shader de arquivos, retorna Shader (aceita `shader:reload()` e `shader:reload_if_changed()`) |
 | `unuse()` | Volta aos shaders internos |
+<!-- /api:shader -->
 
 #### Métodos do Shader
 
+<!-- api:Shader -->
 | Método | Descrição |
-|--------|-----------|
+|---|---|
 | `shader:use()` | Desenha primitivas e texturas com este shader até `unuse()` |
 | `shader:unuse()` | Volta aos shaders internos |
 | `shader:set_int(name, value)` | Define um uniform inteiro |
@@ -435,42 +535,75 @@ A ordem entre primitivas, texturas e texto é preservada automaticamente (o batc
 | `shader:set_vec2(name, x, y)` | Define um uniform vec2 |
 | `shader:set_vec3(name, x, y, z)` | Define um uniform vec3 |
 | `shader:set_vec4(name, x, y, z, w)` | Define um uniform vec4 |
-| `shader:set_mat4(name, {m1..m16})` | Define um uniform mat4 (16 floats, column-major) |
+| `shader:set_mat4(name, matrix)` | Define um uniform mat4 (16 floats, column-major) |
 | `shader:get_id()` | Retorna o ID do programa OpenGL |
 | `shader:is_valid()` | Verifica se o shader compilou com sucesso |
 | `shader:reload()` | Recompila a partir dos arquivos (só para `shader.load`); se der erro, mantém o programa antigo |
 | `shader:reload_if_changed()` | `true` se os arquivos mudaram e recompilou, `false` se nada mudou, `nil, erro` se a edição não compila |
 | `shader:destroy()` | Libera recursos GPU do shader |
+<!-- /api:Shader -->
+
+### pb.math
+
+<!-- api:math -->
+| Função | Descrição |
+|---|---|
+| `lerp(a, b, t)` | Interpolação linear |
+| `clamp(value, min, max)` | Limita um valor entre mínimo e máximo |
+| `radians(degrees)` | Converte graus em radianos |
+| `degrees(radians)` | Converte radianos em graus |
+| `vec2(x?, y?)` | Cria um vetor 2D `{x, y}` |
+| `vec3(x?, y?, z?)` | Cria um vetor 3D `{x, y, z}` |
+| `vec4(x?, y?, z?, w?)` | Cria um vetor 4D `{x, y, z, w}` |
+| `vec_add(v1, v2)` | Soma vetores |
+| `vec_sub(v1, v2)` | Subtrai vetores |
+| `vec_scale(v, scalar)` | Multiplica um vetor por um escalar |
+| `vec_length(v)` | Comprimento do vetor |
+| `vec_normalize(v)` | Normaliza o vetor |
+| `vec_dot(v1, v2)` | Produto escalar |
+<!-- /api:math -->
+
+**Constantes:** `pb.math.PI`, `pb.math.TAU`, `pb.math.HALF_PI`
 
 ### pb.studio
 
+<!-- api:studio -->
 | Função | Descrição |
-|--------|-----------|
-| `list_dir(caminho)` | Lista os nomes dos arquivos de um diretório |
-| `get_file_modified_time(caminho)` | Data de modificação (segundos) |
-| `copy_file(origem, destino)` | Copia um arquivo |
-| `make_dir(caminho)` | Cria um diretório e os pais que faltarem |
-| `exists(caminho)` | `true/false` e `"file"` ou `"directory"` |
-| `watch(caminhos)` | Observa arquivos/pastas: `watcher:poll()` devolve os arquivos alterados desde a última chamada |
+|---|---|
+| `list_dir(path)` | Lista os nomes dos arquivos de um diretório |
+| `get_file_modified_time(path)` | Data de modificação (segundos) |
+| `copy_file(src, dest)` | Copia um arquivo |
+| `make_dir(path)` | Cria um diretório e os pais que faltarem |
+| `exists(path)` | `true/false` e `"file"` ou `"directory"` |
+| `watch(paths)` | Observa arquivos/pastas: `watcher:poll()` devolve os arquivos alterados desde a última chamada |
+<!-- /api:studio -->
 
 ### pb.ui
 
 GUI imediata. Chame `set_font` antes do primeiro frame e `pb.window.poll_events()` uma vez por frame.
 
+<!-- api:ui -->
 | Função | Descrição |
-|--------|-----------|
-| `set_font(font)` | Fonte usada pelos widgets (`nil` limpa) |
-| `begin_frame()` / `end_frame()` | Início e fim de um frame de UI |
-| `label(texto, x?, y?, cor)` | Texto |
-| `panel(titulo, x, y, w, h)` | Painel com barra de título; retorna a área de conteúdo (x, y, w, h) |
-| `button(id, label, x?, y?, w?, h?, cor?)` | Botão (retorna `true` ao clicar ou com Enter/Espaço em foco) |
-| `slider(id, label, x, y, w, h, valor, min, max)` | Slider (retorna o valor; setas mexem quando em foco) |
-| `checkbox(id, label, marcado, x?, y?, tamanho?)` | Checkbox (retorna o novo estado) |
-| `text_input(id, texto, x?, y?, w?, h?)` | Campo de texto (retorna texto, mudou, enviado) |
-| `begin_layout(x?, y?, w?, opcoes?)` / `end_layout()` | Layout automático em coluna/linha; widgets sem coordenadas ocupam o próximo espaço |
-| `layout_next(w?, h?)` / `spacer(tamanho?)` | Reserva um espaço / adiciona espaço vazio |
-| `get_focus()` / `set_focus(id)` / `wants_keyboard()` | Foco do teclado (Tab, Shift+Tab, Enter/Espaço, setas, Esc) |
-| `set_theme(t)` / `get_theme()` | Cores, espaçamentos e `corner_radius` |
+|---|---|
+| `set_font(font?)` | Fonte usada pelos widgets (`nil` limpa) |
+| `begin_frame()` | Inicia um frame de UI (lê o mouse automaticamente) |
+| `end_frame()` | Encerra o frame de UI e desenha tudo |
+| `label(text, x?, y?, r?, g?, b?, a?)` | Texto |
+| `panel(title?, x, y, w, h)` | Painel com barra de título; retorna a área de conteúdo (x, y, w, h) |
+| `button(id, label, x?, y?, w?, h?, r?, g?, b?)` | Botão (retorna `true` ao clicar ou com Enter/Espaço em foco) |
+| `slider(id, label, x?, y?, w?, h?, value, min, max)` | Slider (retorna o valor; setas mexem quando em foco) |
+| `checkbox(id, label, checked, x?, y?, size?)` | Checkbox (retorna o novo estado) |
+| `text_input(id, text, x?, y?, w?, h?)` | Campo de texto (retorna texto, mudou, enviado) |
+| `begin_layout(x?, y?, w?, options?)` | Layout automático em coluna/linha; widgets sem coordenadas ocupam o próximo espaço |
+| `end_layout()` | Encerra o layout mais interno (retorna o tamanho usado) |
+| `layout_next(w?, h?)` | Reserva o próximo espaço (para desenho próprio) |
+| `spacer(size?)` | Espaço vazio no layout |
+| `get_focus()` | Id do widget com o foco do teclado (Tab, Shift+Tab, Enter/Espaço, setas, Esc) |
+| `set_focus(id?)` | Dá o foco do teclado a um widget (`nil` limpa) |
+| `wants_keyboard()` | `true` enquanto um campo de texto tem foco (ignore atalhos do jogo) |
+| `set_theme(theme?)` | Altera cores, espaçamentos e `corner_radius` |
+| `get_theme()` | Cópia do tema atual |
+<!-- /api:ui -->
 
 Todo widget também aceita uma tabela de opções:
 
@@ -489,18 +622,21 @@ pb.ui.end_layout()
 
 ### pb.time
 
+<!-- api:time -->
 | Função | Descrição |
-|--------|-----------|
-| `update()` | Atualiza o sistema de tempo (chamar por frame) |
-| `delta()` | Tempo desde o último frame |
+|---|---|
 | `get()` | Tempo total desde a inicialização |
+| `delta()` | Tempo desde o último frame |
+| `update()` | Atualiza o sistema de tempo (chamar por frame) |
 | `fps()` | FPS atual |
-| `sleep(seconds)` | Sleep (busy-wait) |
+| `sleep(seconds)` | Pausa o programa (sleep de verdade, sem busy-wait) |
+<!-- /api:time -->
 
 ### pb.camera
 
+<!-- api:camera -->
 | Função | Descrição |
-|--------|-----------|
+|---|---|
 | `set_position(x, y)` | Define offset da câmera (0,0 = sem offset) |
 | `get_position()` | Retorna posição da câmera → x, y |
 | `move(dx, dy)` | Move a câmera por um delta |
@@ -508,16 +644,19 @@ pb.ui.end_layout()
 | `get_zoom()` | Retorna nível de zoom atual |
 | `set_rotation(angle)` | Define rotação em graus |
 | `get_rotation()` | Retorna rotação em graus |
-| `look_at(x, y, sw, sh)` | Centraliza câmera em ponto do mundo |
+| `look_at(x, y, screen_width, screen_height)` | Centraliza câmera em ponto do mundo |
 | `reset()` | Reseta para padrões (pos=0,0  zoom=1  rot=0) |
 | `screen_to_world(sx, sy)` | Converte coordenadas tela → mundo |
 | `world_to_screen(wx, wy)` | Converte coordenadas mundo → tela |
+<!-- /api:camera -->
 
 ### Formato de Cores
 
 Cores podem ser passadas como:
 - Tabela: `{r=1.0, g=0.5, b=0.0, a=1.0}`
 - Valores individuais: `r, g, b, a` (alpha opcional, padrão 1.0)
+
+As funções de desenho só leem os campos com nome: uma lista como `{1, 0, 0}` não é cor para elas (desenha preto). As opções de `pb.ui`, o `ui.set_theme` e o `clear_color` do `pb.run` aceitam as duas formas.
 
 ### Exemplo de Shader
 
@@ -618,10 +757,15 @@ Cada `tests/test_*.lua` é um script independente que usa `tests/helper.lua`; os
 
 Para compilar o checkout atual via LuaRocks: `luarocks make rockspecs/pudimbasicsgl-scm-1.rockspec`.
 
+### Mudando a API
+
+A API é descrita uma vez só, em `api/*.lua`. `lua scripts/gen_api.lua` (ou `make docs`) gera a partir dela as anotações do LuaLS (`library/` e `luals-addon/`), o [docs/api.md](docs/api.md) e as tabelas de API dos dois READMEs. O `tests/test_api.lua` falha quando uma função, método ou constante do C não está descrita lá (ou o contrário), quando uma constante tem outro valor, quando um arquivo gerado está desatualizado, ou quando um README, o guia para agentes ou um exemplo usa uma função `pb.*` que não existe. Veja [api/README.md](api/README.md).
+
 ## Scripts de Exemplo
 
 - `examples/main.lua` - Demo básico de render
 - `examples/minimal.lua` - Exemplo mínimo
+- `examples/run_demo.lua` - O loop principal opcional `pb.run` (callbacks, passo de tempo fixo)
 - `examples/texture_demo.lua` - Carregamento e desenho de texturas
 - `examples/window_demo.lua` - Demonstração de VSync e funcionalidades de janela
 - `examples/input_demo.lua` - Demo de input de teclado e mouse

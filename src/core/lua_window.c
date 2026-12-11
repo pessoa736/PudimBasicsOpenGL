@@ -390,8 +390,23 @@ static const luaL_Reg window_funcs[] = {
     {NULL, NULL}
 };
 
+// tostring(window) -> "Window(800x600 \"title\")"
+static int l_window_tostring(lua_State* L) {
+    Window** wp = (Window**)luaL_checkudata(L, 1, WINDOW_METATABLE);
+    if (!*wp) {
+        lua_pushliteral(L, "Window(destroyed)");
+        return 1;
+    }
+    int w, h;
+    window_get_size(*wp, &w, &h);
+    lua_pushfstring(L, "Window(%dx%d \"%s\"%s)", w, h, (*wp)->title ? (*wp)->title : "",
+                    window_get_current() == *wp ? ", current" : "");
+    return 1;
+}
+
 static const luaL_Reg window_meta[] = {
     {"__gc", l_window_gc},
+    {"__tostring", l_window_tostring},
     {NULL, NULL}
 };
 

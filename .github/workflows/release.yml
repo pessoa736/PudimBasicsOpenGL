@@ -3,9 +3,9 @@ name: Release
 # Runs when a version tag is pushed (prepare it with scripts/new_release.lua):
 #   git tag v1.1.0-1 && git push origin v1.1.0-1
 #
-# Builds and tests the tagged code, packs the source rock, creates a GitHub
-# release with the changelog notes, and uploads the rockspec to LuaRocks when
-# the LUAROCKS_API_KEY repository secret is configured.
+# Builds and tests the tagged code, packs the source rock and the LuaLS addon,
+# creates a GitHub release with the changelog notes, and uploads the rockspec
+# to LuaRocks when the LUAROCKS_API_KEY repository secret is configured.
 
 on:
   push:
@@ -55,6 +55,11 @@ jobs:
       - name: Pack source rock
         run: luarocks --lua-version 5.4 pack "$ROCKSPEC"
 
+      - name: Pack the LuaLS addon
+        run: |
+          test -f luals-addon/PudimBasicsGl/config.json
+          (cd luals-addon && zip -r "../pudimbasicsgl-luals-addon-${VERSION}.zip" PudimBasicsGl README.md)
+
       - name: Extract release notes
         run: |
           awk -v v="$SEMVER" '
@@ -69,6 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" pudimbasicsgl-*.src.rock "$ROCKSPEC" \
+            "pudimbasicsgl-luals-addon-${VERSION}.zip" \
             --title "PudimBasicsGl $VERSION" --notes-file release-notes.md
 
       - name: Upload to LuaRocks

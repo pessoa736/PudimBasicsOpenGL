@@ -1,15 +1,46 @@
 ---@meta PudimBasicsGl
---- PudimBasicsGl - Pudim OpenGL Basics
---- A simple 2D graphics library for Lua using OpenGL
----
---- @module 'PudimBasicsGl'
+-- GENERATED FILE, do not edit: the source is api/*.lua.
+-- Regenerate with `lua scripts/gen_api.lua` (see api/README.md).
 
+---How much the library logs (see `pb.set_log_level`).
+---@alias PudimBasicsGl.LogLevel
+---| "none"  # nothing
+---| "error"  # errors only
+---| "warn"  # errors and warnings (default)
+---| "info"  # also the OpenGL version and loaded assets
+---| "debug"  # everything
+
+---Settings and callbacks of `pb.run`. Every field is optional; unknown fields
+---raise an error (a typo such as `updat` would otherwise be ignored).
+---@class (exact) PudimBasicsGl.RunConfig
+---@field title? string Window title (default `"PudimBasicsGl"`)
+---@field width? integer Window width (default `800`)
+---@field height? integer Window height (default `600`)
+---@field resizable? boolean Let the user resize the window (default `true`)
+---@field vsync? boolean Cap the frame rate to the monitor (default `true`)
+---@field fullscreen? boolean Start in fullscreen (default `false`)
+---@field clear_color? number[]|PudimBasicsGl.Color|false Background `{r, g, b, a?}` cleared every frame (default dark gray); `false` skips the clear
+---@field fixed_dt? number Call `update` with this fixed step (seconds), as many times as needed per frame
+---@field max_dt? number Longest frame time passed on, so a pause (debugger, dragging the window) does not make the game jump (default `0.25`)
+---@field load? fun(window: PudimBasicsGl.Window) Called once, after the window and the renderer exist
+---@field update? fun(dt: number) Called every frame (or every `fixed_dt`) with the elapsed seconds
+---@field draw? fun(width: integer, height: integer) Called every frame between `renderer.begin` and `renderer.finish`; the size is in framebuffer pixels
+---@field draw_ui? fun(width: integer, height: integer) Called after `draw` in screen space (`renderer.begin_ui`), for HUDs and `pb.ui` widgets
+---@field resize? fun(width: integer, height: integer) The framebuffer was resized
+---@field focus? fun(focused: boolean) The window gained or lost focus
+---@field quit? fun() The window is closing (after the last frame, before it is destroyed)
+
+---PudimBasicsGl: a small 2D graphics library for Lua on OpenGL.
+---
+---```lua
+---local pb = require("PudimBasicsGl")
+---```
 ---@class PudimBasicsGl
 ---@field window PudimBasicsGl.window Window management module
 ---@field renderer PudimBasicsGl.renderer 2D rendering module
----@field time PudimBasicsGl.time Time/delta time module
 ---@field texture PudimBasicsGl.texture Texture loading and rendering module
----@field input PudimBasicsGl.input Keyboard and mouse input module
+---@field time PudimBasicsGl.time Time/delta time module
+---@field input PudimBasicsGl.input Keyboard, mouse and gamepad input
 ---@field audio PudimBasicsGl.audio Audio loading and playback module
 ---@field text PudimBasicsGl.text Text rendering and font module
 ---@field camera PudimBasicsGl.camera 2D camera module
@@ -17,10 +48,8 @@
 ---@field math PudimBasicsGl.math Vector math and utility functions
 ---@field studio PudimBasicsGl.studio Tools for building editors, studios, and exporters
 ---@field ui PudimBasicsGl.ui Immediate-mode GUI module (panels, buttons, sliders, checkboxes, text inputs, layouts)
----@field VERSION string Library version, e.g. `"1.2.0"`
-local PudimBasicsGl = {}
-
----@alias PudimBasicsGl.LogLevel "none"|"error"|"warn"|"info"|"debug"
+---@field VERSION string Library version, `"MAJOR.MINOR.PATCH"`
+PudimBasicsGl = {}
 
 ---Set how much the library logs (always to **stderr**, never stdout).
 ---
@@ -38,43 +67,263 @@ function PudimBasicsGl.set_log_level(level) end
 ---@return PudimBasicsGl.LogLevel level
 function PudimBasicsGl.get_log_level() end
 
+---Run a game with a ready-made main loop.
+---
+---Creates the window, initializes the renderer and calls your functions until
+---the window closes; then it destroys the window and returns. Each frame it
+---updates the time, polls events, calls `update(dt)`, clears the screen and
+---calls `draw(width, height)` and `draw_ui(width, height)`.
+---
+---It is a thin layer written in Lua on top of the regular API: everything
+---else (`pb.window`, `pb.renderer`, ...) works as usual inside the callbacks,
+---and you can keep writing the loop yourself instead. To quit from code, call
+---`pb.window.close(window)` with the window given to `load`.
+---
+---Errors raised by a callback close the window and propagate from `pb.run`
+---with a traceback.
+---
+---### Example
+---```lua
+---local x = 100
+---
+---pb.run {
+---    title = "My game",
+---    update = function(dt)
+---        if pb.input.is_key_pressed(pb.input.KEY_RIGHT) then x = x + 200 * dt end
+---    end,
+---    draw = function(w, h)
+---        pb.renderer.rect_filled(x, h / 2 - 16, 32, 32, 1, 0.8, 0.2)
+---    end,
+---}
+---```
+---@param config PudimBasicsGl.RunConfig Window settings and callbacks
+function PudimBasicsGl.run(config) end
+
 --------------------------------------------------------------------------------
--- Window Module
+-- pb.window: Window management module
 --------------------------------------------------------------------------------
 
-
----@class Window
----Opaque window handle (userdata)
+---A window with its OpenGL context (userdata), made with `pb.window.create`.
 ---
----Methods (available as `window:method()`):
----@field should_close fun(self: Window): boolean Check if window should close
----@field destroy fun(self: Window) Destroy window and free resources
----@field close fun(self: Window) Signal that the window should close
----@field swap_buffers fun(self: Window) Swap buffers (present frame)
----@field get_size fun(self: Window): integer, integer Get window width and height
----@field get_framebuffer_size fun(self: Window): integer, integer Get drawable size in pixels (differs from get_size on HiDPI)
----@field make_current fun(self: Window) Make this window the target of drawing, input and UI
----@field is_current fun(self: Window): boolean Check if this window is the current target
----@field set_size fun(self: Window, width: integer, height: integer) Set window size
----@field set_title fun(self: Window, title: string) Set window title
----@field get_handle fun(self: Window): userdata Get native GLFW handle
----@field set_vsync fun(self: Window, enabled: boolean) Enable/disable VSync
----@field get_vsync fun(self: Window): boolean Check if VSync is enabled
----@field set_fullscreen fun(self: Window, fullscreen: boolean) Set fullscreen mode
----@field is_fullscreen fun(self: Window): boolean Check if fullscreen
----@field toggle_fullscreen fun(self: Window) Toggle fullscreen mode
----@field get_position fun(self: Window): integer, integer Get window position
----@field set_position fun(self: Window, x: integer, y: integer) Set window position
----@field focus fun(self: Window) Focus the window
----@field is_focused fun(self: Window): boolean Check if window has focus
----@field set_resizable fun(self: Window, resizable: boolean) Enable/disable resizing
+---Every `pb.window` function that takes a window also works as a method:
+---`window:swap_buffers()` is `pb.window.swap_buffers(window)`. `tostring(window)`
+---shows its size and title, and `pairs(window)` lists its methods.
 ---
----Note: All `PudimBasicsGl.window.*` functions that take a `Window` as the first
----parameter also support method-style calls on the userdata (e.g. `window:should_close()`),
----in addition to `PudimBasicsGl.window.should_close(window)`.
+---### Example
+---```lua
+---local window = pb.window.create(800, 600, "Game")
+---while not window:should_close() do
+---    -- ...
+---    window:swap_buffers()
+---    pb.window.poll_events()
+---end
+---window:destroy()
+---```
+---@class PudimBasicsGl.Window
+local Window = {}
+
+---Destroy a window and **free all associated resources**.
 ---
+---Call this at the end of your program to clean up. A new window can be
+---created afterwards. Textures, fonts and shaders created while no other
+---window remains alive become invalid (`is_valid()` returns `false`); fonts
+---rebuild themselves automatically on the next window. If the destroyed
+---window was current, another live window becomes current.
+---
+---Same as `pb.window.destroy(window)`.
+---
+---### Example
+---```lua
+---pb.window.destroy(window)
+---```
+function Window:destroy() end
 
+---Check if the window should close (e.g. user clicked the **X** button).
+---
+---Typically used as the main loop condition.
+---
+---Same as `pb.window.should_close(window)`.
+---
+---### Example
+---```lua
+---while not pb.window.should_close(window) do
+---    -- game loop
+---end
+---```
+---@return boolean should_close `true` if the window should close
+function Window:should_close() end
 
+---Signal that the window should close.
+---
+---After calling this, `should_close()` will return `true`.
+---
+---Same as `pb.window.close(window)`.
+---
+---### Example
+---```lua
+---if pb.input.is_key_pressed(pb.input.KEY_ESCAPE) then
+---    pb.window.close(window)
+---end
+---```
+function Window:close() end
+
+---Swap the **front and back buffers** (present the rendered frame).
+---
+---Call once per frame at the **end** of the render loop.
+---
+---Same as `pb.window.swap_buffers(window)`.
+function Window:swap_buffers() end
+
+---Make the window's OpenGL context **current**.
+---
+---Drawing (`renderer`, `texture`, `text`), `input` queries and `ui` always
+---target the current window. Only needed when you use more than one window.
+---
+---Same as `pb.window.make_current(window)`.
+---
+---### Example
+---```lua
+---pb.window.make_current(editor)
+----- draw the editor...
+---pb.window.swap_buffers(editor)
+---pb.window.make_current(preview)
+----- draw the preview...
+---pb.window.swap_buffers(preview)
+---```
+function Window:make_current() end
+
+---Check whether the window is the **current** one.
+---
+---Same as `pb.window.is_current(window)`.
+---@return boolean current `true` if drawing/input target this window
+function Window:is_current() end
+
+---Get the **framebuffer** size in pixels.
+---
+---On HiDPI screens this is larger than `get_size()`. Use it when exact
+---pixels matter (e.g. `renderer.begin` for pixel-perfect drawing, `read_pixel`).
+---
+---Same as `pb.window.get_framebuffer_size(window)`.
+---@return integer width Framebuffer width in pixels
+---@return integer height Framebuffer height in pixels
+function Window:get_framebuffer_size() end
+
+---Get the current window size in pixels.
+---
+---Same as `pb.window.get_size(window)`.
+---
+---### Example
+---```lua
+---local w, h = pb.window.get_size(window)
+---print("Window is " .. w .. "x" .. h)
+---```
+---@return integer width Window width in pixels
+---@return integer height Window height in pixels
+function Window:get_size() end
+
+---Set the window size.
+---
+---Same as `pb.window.set_size(window, width, height)`.
+---@param width integer New width in pixels
+---@param height integer New height in pixels
+function Window:set_size(width, height) end
+
+---Set the window title text.
+---
+---Same as `pb.window.set_title(window, title)`.
+---@param title string The new window title
+function Window:set_title(title) end
+
+---Get the native **GLFW** window handle (for advanced / interop use).
+---
+---Same as `pb.window.get_handle(window)`.
+---@return lightuserdata handle The GLFW window pointer (`GLFWwindow*`)
+function Window:get_handle() end
+
+---Enable or disable **VSync** (vertical synchronization).
+---
+---When enabled, the frame rate is capped to the monitor's refresh rate.
+---
+---Same as `pb.window.set_vsync(window, enabled)`.
+---@param enabled boolean `true` to enable VSync, `false` to disable
+function Window:set_vsync(enabled) end
+
+---Check if **VSync** is currently enabled.
+---
+---Same as `pb.window.get_vsync(window)`.
+---@return boolean vsync `true` if VSync is enabled
+function Window:get_vsync() end
+
+---Set fullscreen or windowed mode.
+---
+---Same as `pb.window.set_fullscreen(window, fullscreen)`.
+---@param fullscreen boolean `true` for fullscreen, `false` for windowed
+function Window:set_fullscreen(fullscreen) end
+
+---Check if the window is in fullscreen mode.
+---
+---Same as `pb.window.is_fullscreen(window)`.
+---@return boolean fullscreen `true` if fullscreen
+function Window:is_fullscreen() end
+
+---Toggle between fullscreen and windowed mode.
+---
+---Same as `pb.window.toggle_fullscreen(window)`.
+function Window:toggle_fullscreen() end
+
+---Get the window position on screen.
+---
+---Same as `pb.window.get_position(window)`.
+---@return integer x X position on screen
+---@return integer y Y position on screen
+function Window:get_position() end
+
+---Set the window position on screen.
+---
+---Same as `pb.window.set_position(window, x, y)`.
+---@param x integer X position on screen
+---@param y integer Y position on screen
+function Window:set_position(x, y) end
+
+---Bring the window to front and give it input **focus**.
+---
+---Same as `pb.window.focus(window)`.
+function Window:focus() end
+
+---Check if the window currently has input focus.
+---
+---Same as `pb.window.is_focused(window)`.
+---@return boolean focused `true` if window has focus
+function Window:is_focused() end
+
+---Enable or disable **window resizing** by the user.
+---
+---Same as `pb.window.set_resizable(window, resizable)`.
+---@param resizable boolean `true` to allow resizing
+function Window:set_resizable(resizable) end
+
+---Call `fn(width, height)` when the window's framebuffer is resized.
+---
+---Called from `window.poll_events()` (not from inside GLFW), so errors raised
+---by `fn` propagate from `poll_events`. Pass `nil` to remove the callback.
+---
+---Same as `pb.window.on_resize(window, fn)`.
+---
+---### Example
+---```lua
+---pb.window.on_resize(win, function(w, h) print("new size", w, h) end)
+---```
+---@param fn fun(width: integer, height: integer)|nil
+function Window:on_resize(fn) end
+
+---Call `fn(focused)` when the window gains or loses keyboard focus.
+---Called from `window.poll_events()`; `nil` removes the callback.
+---
+---Same as `pb.window.on_focus(window, fn)`.
+---@param fn fun(focused: boolean)|nil
+function Window:on_focus(fn) end
+
+---Window management module
 ---@class PudimBasicsGl.window
 PudimBasicsGl.window = {}
 
@@ -92,7 +341,7 @@ PudimBasicsGl.window = {}
 ---@param width integer Window width in pixels
 ---@param height integer Window height in pixels
 ---@param title string Window title
----@return Window? window The created window, or `nil` on failure
+---@return PudimBasicsGl.Window? window The created window, or `nil` on failure
 ---@return string? error Error message if creation failed
 function PudimBasicsGl.window.create(width, height, title) end
 
@@ -108,7 +357,7 @@ function PudimBasicsGl.window.create(width, height, title) end
 ---```lua
 ---pb.window.destroy(window)
 ---```
----@param window Window The window to destroy
+---@param window PudimBasicsGl.Window The window to destroy
 function PudimBasicsGl.window.destroy(window) end
 
 ---Check if the window should close (e.g. user clicked the **X** button).
@@ -121,7 +370,7 @@ function PudimBasicsGl.window.destroy(window) end
 ---    -- game loop
 ---end
 ---```
----@param window Window The window to check
+---@param window PudimBasicsGl.Window The window to check
 ---@return boolean should_close `true` if the window should close
 function PudimBasicsGl.window.should_close(window) end
 
@@ -135,22 +384,21 @@ function PudimBasicsGl.window.should_close(window) end
 ---    pb.window.close(window)
 ---end
 ---```
----@param window Window The window to close
+---@param window PudimBasicsGl.Window The window to close
 function PudimBasicsGl.window.close(window) end
 
 ---Swap the **front and back buffers** (present the rendered frame).
 ---
 ---Call once per frame at the **end** of the render loop.
----@param window Window The window to swap buffers for
+---@param window PudimBasicsGl.Window The window to swap buffers for
 function PudimBasicsGl.window.swap_buffers(window) end
 
 ---Poll for pending window/input events.
 ---
----Call **once per frame**, typically at the end of the loop.
+---Call **once per frame**, typically at the end of the loop. It also starts
+---a new input frame: the "just pressed/released" states, scroll and typed text
+---of `pb.input` refer to the events it delivered.
 function PudimBasicsGl.window.poll_events() end
----(`poll_events` also starts a new input frame: the "just pressed/released"
----states, scroll and typed text from `pb.input` refer to the events it
----delivered. Call it once per frame.)
 
 ---Make the window's OpenGL context **current**.
 ---
@@ -166,11 +414,11 @@ function PudimBasicsGl.window.poll_events() end
 ----- draw the preview...
 ---pb.window.swap_buffers(preview)
 ---```
----@param window Window The window to make current
+---@param window PudimBasicsGl.Window The window to make current
 function PudimBasicsGl.window.make_current(window) end
 
 ---Check whether the window is the **current** one.
----@param window Window The window to check
+---@param window PudimBasicsGl.Window The window to check
 ---@return boolean current `true` if drawing/input target this window
 function PudimBasicsGl.window.is_current(window) end
 
@@ -178,7 +426,7 @@ function PudimBasicsGl.window.is_current(window) end
 ---
 ---On HiDPI screens this is larger than `get_size()`. Use it when exact
 ---pixels matter (e.g. `renderer.begin` for pixel-perfect drawing, `read_pixel`).
----@param window Window The window to query
+---@param window PudimBasicsGl.Window The window to query
 ---@return integer width Framebuffer width in pixels
 ---@return integer height Framebuffer height in pixels
 function PudimBasicsGl.window.get_framebuffer_size(window) end
@@ -190,76 +438,76 @@ function PudimBasicsGl.window.get_framebuffer_size(window) end
 ---local w, h = pb.window.get_size(window)
 ---print("Window is " .. w .. "x" .. h)
 ---```
----@param window Window The window to query
+---@param window PudimBasicsGl.Window The window to query
 ---@return integer width Window width in pixels
 ---@return integer height Window height in pixels
 function PudimBasicsGl.window.get_size(window) end
 
 ---Set the window size.
----@param window Window The window to modify
+---@param window PudimBasicsGl.Window The window to modify
 ---@param width integer New width in pixels
 ---@param height integer New height in pixels
 function PudimBasicsGl.window.set_size(window, width, height) end
 
 ---Set the window title text.
----@param window Window The window to modify
+---@param window PudimBasicsGl.Window The window to modify
 ---@param title string The new window title
 function PudimBasicsGl.window.set_title(window, title) end
 
 ---Get the native **GLFW** window handle (for advanced / interop use).
----@param window Window The window
----@return userdata handle The GLFW window pointer
+---@param window PudimBasicsGl.Window The window
+---@return lightuserdata handle The GLFW window pointer (`GLFWwindow*`)
 function PudimBasicsGl.window.get_handle(window) end
 
 ---Enable or disable **VSync** (vertical synchronization).
 ---
 ---When enabled, the frame rate is capped to the monitor's refresh rate.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 ---@param enabled boolean `true` to enable VSync, `false` to disable
 function PudimBasicsGl.window.set_vsync(window, enabled) end
 
 ---Check if **VSync** is currently enabled.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 ---@return boolean vsync `true` if VSync is enabled
 function PudimBasicsGl.window.get_vsync(window) end
 
 ---Set fullscreen or windowed mode.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 ---@param fullscreen boolean `true` for fullscreen, `false` for windowed
 function PudimBasicsGl.window.set_fullscreen(window, fullscreen) end
 
 ---Check if the window is in fullscreen mode.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 ---@return boolean fullscreen `true` if fullscreen
 function PudimBasicsGl.window.is_fullscreen(window) end
 
 ---Toggle between fullscreen and windowed mode.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 function PudimBasicsGl.window.toggle_fullscreen(window) end
 
 ---Get the window position on screen.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 ---@return integer x X position on screen
 ---@return integer y Y position on screen
 function PudimBasicsGl.window.get_position(window) end
 
 ---Set the window position on screen.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 ---@param x integer X position on screen
 ---@param y integer Y position on screen
 function PudimBasicsGl.window.set_position(window, x, y) end
 
 ---Bring the window to front and give it input **focus**.
----@param window Window The window to focus
+---@param window PudimBasicsGl.Window The window to focus
 function PudimBasicsGl.window.focus(window) end
 
 ---Check if the window currently has input focus.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 ---@return boolean focused `true` if window has focus
 function PudimBasicsGl.window.is_focused(window) end
 
 ---Enable or disable **window resizing** by the user.
----@param window Window The window
+---@param window PudimBasicsGl.Window The window
 ---@param resizable boolean `true` to allow resizing
 function PudimBasicsGl.window.set_resizable(window, resizable) end
 
@@ -272,44 +520,92 @@ function PudimBasicsGl.window.set_resizable(window, resizable) end
 ---```lua
 ---pb.window.on_resize(win, function(w, h) print("new size", w, h) end)
 ---```
----@param window Window
+---@param window PudimBasicsGl.Window
 ---@param fn fun(width: integer, height: integer)|nil
 function PudimBasicsGl.window.on_resize(window, fn) end
 
 ---Call `fn(focused)` when the window gains or loses keyboard focus.
 ---Called from `window.poll_events()`; `nil` removes the callback.
----@param window Window
+---@param window PudimBasicsGl.Window
 ---@param fn fun(focused: boolean)|nil
 function PudimBasicsGl.window.on_focus(window, fn) end
 
 --------------------------------------------------------------------------------
--- Renderer Module
+-- pb.renderer: 2D rendering module
 --------------------------------------------------------------------------------
 
----@class PudimBasicsGl.renderer
-PudimBasicsGl.renderer = {}
+---A list of points: flat `{x1, y1, x2, y2, ...}` or nested `{{x, y}, ...}`.
+---@alias PudimBasicsGl.PointList number[]|number[][]
 
----@class Color
+---@alias PudimBasicsGl.BlendMode
+---| "alpha"  # normal transparency (default)
+---| "add"  # additive: glow, light, particles
+---| "multiply"  # darken: shadows, tinting
+---| "premultiplied"  # colors already multiplied by alpha (e.g. render targets drawn again)
+---| "none"  # overwrite, alpha ignored
+
+---A color with components from `0` to `1`, as made by `pb.renderer.color`.
+---Drawing functions take either one `Color` table or the `r, g, b, a?` numbers.
+---@class PudimBasicsGl.Color
 ---@field r number Red component (0.0 - 1.0)
 ---@field g number Green component (0.0 - 1.0)
 ---@field b number Blue component (0.0 - 1.0)
 ---@field a number? Alpha component (0.0 - 1.0), defaults to 1.0
 
+---OpenGL driver information returned by `pb.renderer.get_info` (empty without a window).
+---@class PudimBasicsGl.RendererInfo
+---@field version string OpenGL version, e.g. `"4.6 (Core Profile) Mesa 26.0.1"`
+---@field renderer string GPU name, e.g. `"AMD Radeon RX 6600"`
+---@field vendor string Driver vendor
+---@field glsl_version string Shading language version
+
+---2D rendering module
+---@class PudimBasicsGl.renderer
+PudimBasicsGl.renderer = {}
+
+---Predefined colors (`Color` tables). Read-only by convention: copy before changing one.
 ---@class PudimBasicsGl.renderer.colors
----@field WHITE Color
----@field BLACK Color
----@field RED Color
----@field GREEN Color
----@field BLUE Color
----@field YELLOW Color
----@field CYAN Color
----@field MAGENTA Color
----@field ORANGE Color
----@field PURPLE Color
----@field GRAY Color
----@field DARK_GRAY Color
----@field LIGHT_GRAY Color
 PudimBasicsGl.renderer.colors = {}
+
+---`{ r = 1.0, g = 1.0, b = 1.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.WHITE = { r = 1.0, g = 1.0, b = 1.0, a = 1.0 }
+---`{ r = 0.0, g = 0.0, b = 0.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.BLACK = { r = 0.0, g = 0.0, b = 0.0, a = 1.0 }
+---`{ r = 1.0, g = 0.0, b = 0.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.RED = { r = 1.0, g = 0.0, b = 0.0, a = 1.0 }
+---`{ r = 0.0, g = 1.0, b = 0.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.GREEN = { r = 0.0, g = 1.0, b = 0.0, a = 1.0 }
+---`{ r = 0.0, g = 0.0, b = 1.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.BLUE = { r = 0.0, g = 0.0, b = 1.0, a = 1.0 }
+---`{ r = 1.0, g = 1.0, b = 0.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.YELLOW = { r = 1.0, g = 1.0, b = 0.0, a = 1.0 }
+---`{ r = 0.0, g = 1.0, b = 1.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.CYAN = { r = 0.0, g = 1.0, b = 1.0, a = 1.0 }
+---`{ r = 1.0, g = 0.0, b = 1.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.MAGENTA = { r = 1.0, g = 0.0, b = 1.0, a = 1.0 }
+---`{ r = 1.0, g = 0.5, b = 0.0, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.ORANGE = { r = 1.0, g = 0.5, b = 0.0, a = 1.0 }
+---`{ r = 0.5, g = 0.0, b = 0.5, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.PURPLE = { r = 0.5, g = 0.0, b = 0.5, a = 1.0 }
+---`{ r = 0.5, g = 0.5, b = 0.5, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.GRAY = { r = 0.5, g = 0.5, b = 0.5, a = 1.0 }
+---`{ r = 0.25, g = 0.25, b = 0.25, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.DARK_GRAY = { r = 0.25, g = 0.25, b = 0.25, a = 1.0 }
+---`{ r = 0.75, g = 0.75, b = 0.75, a = 1.0 }`
+---@type PudimBasicsGl.Color
+PudimBasicsGl.renderer.colors.LIGHT_GRAY = { r = 0.75, g = 0.75, b = 0.75, a = 1.0 }
 
 ---Initialize the **OpenGL renderer** for the current window.
 ---
@@ -374,7 +670,7 @@ function PudimBasicsGl.renderer.flush() end
 ---Size can be changed with `set_point_size()`.
 ---@param x number X coordinate
 ---@param y number Y coordinate
----@param r number|Color Red component or `Color` table
+---@param r number|PudimBasicsGl.Color Red component or `Color` table
 ---@param g number? Green component (if `r` is number)
 ---@param b number? Blue component (if `r` is number)
 ---@param a number? Alpha component (if `r` is number)
@@ -392,7 +688,7 @@ function PudimBasicsGl.renderer.pixel(x, y, r, g, b, a) end
 ---@param y1 number Start Y coordinate
 ---@param x2 number End X coordinate
 ---@param y2 number End Y coordinate
----@param r number|Color Red component or `Color` table
+---@param r number|PudimBasicsGl.Color Red component or `Color` table
 ---@param g number? Green component (if `r` is number)
 ---@param b number? Blue component (if `r` is number)
 ---@param a number? Alpha component (if `r` is number)
@@ -408,7 +704,7 @@ function PudimBasicsGl.renderer.line(x1, y1, x2, y2, r, g, b, a) end
 ---@param y number Y coordinate (top-left)
 ---@param width number Rectangle width
 ---@param height number Rectangle height
----@param r number|Color Red component or `Color` table
+---@param r number|PudimBasicsGl.Color Red component or `Color` table
 ---@param g number? Green component (if `r` is number)
 ---@param b number? Blue component (if `r` is number)
 ---@param a number? Alpha component (if `r` is number)
@@ -424,7 +720,7 @@ function PudimBasicsGl.renderer.rect(x, y, width, height, r, g, b, a) end
 ---@param y number Y coordinate (top-left)
 ---@param width number Rectangle width
 ---@param height number Rectangle height
----@param r number|Color Red component or `Color` table
+---@param r number|PudimBasicsGl.Color Red component or `Color` table
 ---@param g number? Green component (if `r` is number)
 ---@param b number? Blue component (if `r` is number)
 ---@param a number? Alpha component (if `r` is number)
@@ -434,7 +730,7 @@ function PudimBasicsGl.renderer.rect_filled(x, y, width, height, r, g, b, a) end
 ---@param cx number Center X coordinate
 ---@param cy number Center Y coordinate
 ---@param radius number Circle radius in pixels
----@param r number|Color Red component or `Color` table
+---@param r number|PudimBasicsGl.Color Red component or `Color` table
 ---@param g number? Green component (if `r` is number)
 ---@param b number? Blue component (if `r` is number)
 ---@param a number? Alpha component (if `r` is number)
@@ -449,7 +745,7 @@ function PudimBasicsGl.renderer.circle(cx, cy, radius, r, g, b, a) end
 ---@param cx number Center X coordinate
 ---@param cy number Center Y coordinate
 ---@param radius number Circle radius in pixels
----@param r number|Color Red component or `Color` table
+---@param r number|PudimBasicsGl.Color Red component or `Color` table
 ---@param g number? Green component (if `r` is number)
 ---@param b number? Blue component (if `r` is number)
 ---@param a number? Alpha component (if `r` is number)
@@ -462,7 +758,7 @@ function PudimBasicsGl.renderer.circle_filled(cx, cy, radius, r, g, b, a) end
 ---@param y2 number Second vertex Y
 ---@param x3 number Third vertex X
 ---@param y3 number Third vertex Y
----@param r number|Color Red component or `Color` table
+---@param r number|PudimBasicsGl.Color Red component or `Color` table
 ---@param g number? Green component (if `r` is number)
 ---@param b number? Blue component (if `r` is number)
 ---@param a number? Alpha component (if `r` is number)
@@ -480,7 +776,7 @@ function PudimBasicsGl.renderer.triangle(x1, y1, x2, y2, x3, y3, r, g, b, a) end
 ---@param y2 number Second vertex Y
 ---@param x3 number Third vertex X
 ---@param y3 number Third vertex Y
----@param r number|Color Red component or `Color` table
+---@param r number|PudimBasicsGl.Color Red component or `Color` table
 ---@param g number? Green component (if `r` is number)
 ---@param b number? Blue component (if `r` is number)
 ---@param a number? Alpha component (if `r` is number)
@@ -507,20 +803,17 @@ function PudimBasicsGl.renderer.set_line_width(width) end
 ---@return number width Line width in pixels
 function PudimBasicsGl.renderer.get_line_width() end
 
----A list of points: flat `{x1, y1, x2, y2, ...}` or nested `{{x, y}, ...}`.
----@alias PointList number[]|number[][]
-
 ---Draw an open line through the points (uses `set_line_width`).
----@param points PointList At least 2 points
----@param r number|Color Red (`0`–`1`) or a color table
+---@param points PudimBasicsGl.PointList At least 2 points
+---@param r number|PudimBasicsGl.Color Red (`0`–`1`) or a color table
 ---@param g? number
 ---@param b? number
 ---@param a? number
 function PudimBasicsGl.renderer.polyline(points, r, g, b, a) end
 
 ---Draw the outline of a closed polygon.
----@param points PointList At least 2 points
----@param r number|Color
+---@param points PudimBasicsGl.PointList At least 2 points
+---@param r number|PudimBasicsGl.Color
 ---@param g? number
 ---@param b? number
 ---@param a? number
@@ -532,8 +825,8 @@ function PudimBasicsGl.renderer.polygon(points, r, g, b, a) end
 ---```lua
 ---pb.renderer.polygon_filled({ 0,0, 100,0, 100,40, 40,40, 40,100, 0,100 }, 1, 0.5, 0)  -- an "L"
 ---```
----@param points PointList At least 3 points
----@param r number|Color
+---@param points PudimBasicsGl.PointList At least 3 points
+---@param r number|PudimBasicsGl.Color
 ---@param g? number
 ---@param b? number
 ---@param a? number
@@ -546,7 +839,7 @@ function PudimBasicsGl.renderer.polygon_filled(points, r, g, b, a) end
 ---@param radius number
 ---@param start_deg number
 ---@param end_deg number
----@param r number|Color
+---@param r number|PudimBasicsGl.Color
 ---@param g? number
 ---@param b? number
 ---@param a? number
@@ -558,7 +851,7 @@ function PudimBasicsGl.renderer.arc(cx, cy, radius, start_deg, end_deg, r, g, b,
 ---@param radius number
 ---@param start_deg number
 ---@param end_deg number
----@param r number|Color
+---@param r number|PudimBasicsGl.Color
 ---@param g? number
 ---@param b? number
 ---@param a? number
@@ -570,7 +863,7 @@ function PudimBasicsGl.renderer.arc_filled(cx, cy, radius, start_deg, end_deg, r
 ---@param w number
 ---@param h number
 ---@param radius number
----@param r number|Color
+---@param r number|PudimBasicsGl.Color
 ---@param g? number
 ---@param b? number
 ---@param a? number
@@ -582,25 +875,19 @@ function PudimBasicsGl.renderer.rect_rounded(x, y, w, h, radius, r, g, b, a) end
 ---@param w number
 ---@param h number
 ---@param radius number
----@param r number|Color
+---@param r number|PudimBasicsGl.Color
 ---@param g? number
 ---@param b? number
 ---@param a? number
 function PudimBasicsGl.renderer.rect_rounded_filled(x, y, w, h, radius, r, g, b, a) end
 
----@alias BlendMode
----| "alpha"          # normal transparency (default)
----| "add"            # additive: glow, light, particles
----| "multiply"       # darken: shadows, tinting
----| "premultiplied"  # colors already multiplied by alpha (e.g. render targets drawn again)
----| "none"           # overwrite, alpha ignored
-
 ---Set how new pixels combine with what is already drawn (pending draws are
 ---flushed first). Applies to primitives, textures and text.
----@param mode BlendMode
+---@param mode PudimBasicsGl.BlendMode
 function PudimBasicsGl.renderer.set_blend_mode(mode) end
 
----@return BlendMode mode
+---Current blend mode
+---@return PudimBasicsGl.BlendMode mode
 function PudimBasicsGl.renderer.get_blend_mode() end
 
 ---Draw into a texture made with `pb.texture.create_target` instead of the
@@ -623,13 +910,13 @@ function PudimBasicsGl.renderer.get_blend_mode() end
 ---canvas:draw(0, 0, w, h)       -- scaled up (use canvas:set_filter("nearest") for pixel art)
 ---pb.renderer.finish()
 ---```
----@param texture Texture|nil
+---@param texture PudimBasicsGl.Texture|nil
 ---@return true|nil ok
 ---@return string? error
 function PudimBasicsGl.renderer.set_target(texture) end
 
 ---The texture currently drawn into, or `nil` for the window.
----@return Texture|nil
+---@return PudimBasicsGl.Texture|nil
 function PudimBasicsGl.renderer.get_target() end
 
 ---Create a `Color` table from float components.
@@ -643,7 +930,7 @@ function PudimBasicsGl.renderer.get_target() end
 ---@param g number? Green (`0.0`–`1.0`)
 ---@param b number? Blue (`0.0`–`1.0`)
 ---@param a number? Alpha (`0.0`–`1.0`), defaults to `1.0`
----@return Color color The color table
+---@return PudimBasicsGl.Color color The color table
 function PudimBasicsGl.renderer.color(r, g, b, a) end
 
 ---Create a `Color` table from **integer** values `0`–`255`.
@@ -656,7 +943,7 @@ function PudimBasicsGl.renderer.color(r, g, b, a) end
 ---@param g integer Green component (`0`–`255`)
 ---@param b integer Blue component (`0`–`255`)
 ---@param a integer? Alpha component (`0`–`255`), defaults to `255`
----@return Color color The color table (internally converted to `0.0`–`1.0`)
+---@return PudimBasicsGl.Color color The color table (internally converted to `0.0`–`1.0`)
 function PudimBasicsGl.renderer.color255(r, g, b, a) end
 
 ---Unpack a `Color` table into four float values.
@@ -665,7 +952,7 @@ function PudimBasicsGl.renderer.color255(r, g, b, a) end
 ---```lua
 ---local r, g, b, a = pb.renderer.color_unpack(pb.renderer.colors.RED)
 ---```
----@param color Color The color table to unpack
+---@param color PudimBasicsGl.Color The color table to unpack
 ---@return number r Red (`0.0`–`1.0`)
 ---@return number g Green (`0.0`–`1.0`)
 ---@return number b Blue (`0.0`–`1.0`)
@@ -688,9 +975,9 @@ function PudimBasicsGl.renderer.enable_depth_test(enable) end
 ---Enable or disable **alpha blending**.
 ---
 ---Blending is enabled by default with `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`.
+---Same as `set_blend_mode(enable and "alpha" or "none")`.
 ---@param enable boolean `true` to enable, `false` to disable
 function PudimBasicsGl.renderer.enable_blend(enable) end
----(Same as `set_blend_mode(enable and "alpha" or "none")`.)
 
 ---Set the OpenGL **viewport** rectangle.
 ---@param x integer Viewport X offset
@@ -707,7 +994,7 @@ function PudimBasicsGl.renderer.set_viewport(x, y, width, height) end
 ---print(info.version)   -- e.g. "4.6 (Core Profile) Mesa 26.0.1"
 ---print(info.renderer)  -- e.g. "AMD Radeon RX 6600"
 ---```
----@return table info Table with fields: `version`, `renderer`, `vendor`, `glsl_version`
+---@return PudimBasicsGl.RendererInfo info `version`, `renderer`, `vendor` and `glsl_version`
 function PudimBasicsGl.renderer.get_info() end
 
 ---Start **UI rendering mode** (screen-space, ignores camera).
@@ -741,15 +1028,15 @@ function PudimBasicsGl.renderer.end_ui() end
 ---@param y number Y position
 ---@param width number Rectangle width
 ---@param height number Rectangle height
----@param top_r number|table Top color red (`0.0`–`1.0`) or color table `{r,g,b,a}`
+---@param top_r number|PudimBasicsGl.Color Top color red (`0.0`–`1.0`) or a `Color` table
 ---@param top_g? number Top color green
 ---@param top_b? number Top color blue
 ---@param top_a? number Top color alpha
----@param bot_r? number|table Bottom color red (`0.0`–`1.0`) or color table `{r,g,b,a}`
+---@param bot_r? number|PudimBasicsGl.Color Bottom color red (`0.0`–`1.0`) or a `Color` table
 ---@param bot_g? number Bottom color green
 ---@param bot_b? number Bottom color blue
 ---@param bot_a? number Bottom color alpha
----@overload fun(x: number, y: number, width: number, height: number, top_color: table, bottom_color: table)
+---@overload fun(x: number, y: number, width: number, height: number, top_color: PudimBasicsGl.Color, bottom_color: PudimBasicsGl.Color)
 function PudimBasicsGl.renderer.rect_gradient(x, y, width, height, top_r, top_g, top_b, top_a, bot_r, bot_g, bot_b, bot_a) end
 
 ---Read a pixel's color from the **framebuffer** (GPU readback).
@@ -773,29 +1060,164 @@ function PudimBasicsGl.renderer.rect_gradient(x, y, width, height, top_r, top_g,
 function PudimBasicsGl.renderer.read_pixel(x, y, screen_height) end
 
 --------------------------------------------------------------------------------
--- Texture Module
+-- pb.texture: Texture loading and rendering module
 --------------------------------------------------------------------------------
 
+---How a texture is sampled when drawn bigger or smaller than its size.
+---@alias PudimBasicsGl.TextureFilter
+---| "nearest"  # sharp pixels, for pixel art (default)
+---| "linear"  # smooth
+
+---What UVs outside `0..1` show (see `texture:draw_quad`).
+---@alias PudimBasicsGl.TextureWrap
+---| "clamp"  # repeat the edge pixels (default)
+---| "repeat"  # tile the texture
+---| "mirror"  # tile it, mirroring every other copy
+
+---An image on the GPU (userdata), made with `pb.texture.load`, `create` or
+---`create_target`. Freed by the garbage collector or by `destroy()`.
+---
+---Drawing methods use the current window and batch with the other draws.
+---After `destroy()` they do nothing. `tostring(texture)` shows its size.
+---
+---### Example
+---```lua
+---local player = assert(pb.texture.load("assets/player.png"))
+---player:draw(100, 100)                    -- original size
+---player:draw(100, 100, 64, 64)            -- scaled
+---player:draw_ex(200, 100, 64, 64, 45)     -- rotated 45 degrees around its center
+---```
+---@class PudimBasicsGl.Texture
+local Texture = {}
+
+---Draw the texture with its top-left corner at `(x, y)`.
+---@param x number Left edge
+---@param y number Top edge
+---@param width? number Drawn width (default: the texture width)
+---@param height? number Drawn height (default: the texture height)
+function Texture:draw(x, y, width, height) end
+
+---Draw the texture multiplied by a color (`1, 1, 1` keeps the original colors).
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param r number Red multiplier (`0`–`1`)
+---@param g number Green multiplier
+---@param b number Blue multiplier
+---@param a? number Opacity (default `1`)
+function Texture:draw_tinted(x, y, width, height, r, g, b, a) end
+
+---Draw the texture rotated around its center.
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param angle number Degrees, clockwise on screen
+function Texture:draw_rotated(x, y, width, height, angle) end
+
+---Draw with rotation around any origin and a tint.
+---
+---The origin is relative to the drawn size: `0, 0` is the top-left corner,
+---`0.5, 0.5` (default) the center, `1, 1` the bottom-right corner.
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param angle number Degrees, clockwise on screen
+---@param origin_x? number Rotation origin, `0`–`1` (default `0.5`)
+---@param origin_y? number Rotation origin, `0`–`1` (default `0.5`)
+---@param r? number Tint (default `1`)
+---@param g? number
+---@param b? number
+---@param a? number
+function Texture:draw_ex(x, y, width, height, angle, origin_x, origin_y, r, g, b, a) end
+
+---Draw part of the texture (a sprite sheet frame) into the rectangle `x, y, width, height`.
+---
+---### Example
+---```lua
+----- 4 frames of 32x32 side by side
+---local frame = math.floor(pb.time.get() * 8) % 4
+---sheet:draw_region(x, y, 64, 64, frame * 32, 0, 32, 32)
+---```
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param src_x number Left of the region, in texture pixels
+---@param src_y number Top of the region, in texture pixels
+---@param src_width number
+---@param src_height number
+function Texture:draw_region(x, y, width, height, src_x, src_y, src_width, src_height) end
+
+---`draw_region` with the rotation, origin and tint of `draw_ex`.
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param src_x number
+---@param src_y number
+---@param src_width number
+---@param src_height number
+---@param angle? number Degrees (default `0`)
+---@param origin_x? number Default `0.5`
+---@param origin_y? number Default `0.5`
+---@param r? number
+---@param g? number
+---@param b? number
+---@param a? number
+function Texture:draw_region_ex(x, y, width, height, src_x, src_y, src_width, src_height, angle, origin_x, origin_y, r, g, b, a) end
+
+---Draw the texture on any four-sided shape (skew, perspective tricks, tiling).
+---
+---`points = {x1,y1, x2,y2, x3,y3, x4,y4}` in order around the shape (e.g.
+---top-left, top-right, bottom-right, bottom-left) and `uvs` the matching
+---texture coordinates in `0..1` (default: the whole texture). UVs above `1`
+---tile the texture when its wrap is `"repeat"`.
+---@param points number[] 8 numbers
+---@param uvs? number[] 8 numbers
+---@param r? number
+---@param g? number
+---@param b? number
+---@param a? number
+function Texture:draw_quad(points, uvs, r, g, b, a) end
+
+---Size in pixels (`nil, nil` after `destroy()`).
+---@return integer width
+---@return integer height
+function Texture:get_size() end
+
+---Width in pixels (`0` after `destroy()`).
+---@return integer width
+function Texture:get_width() end
+
+---Height in pixels (`0` after `destroy()`).
+---@return integer height
+function Texture:get_height() end
+
+---Choose how the texture looks when scaled.
+---@param filter PudimBasicsGl.TextureFilter
+function Texture:set_filter(filter) end
+
+---Choose what UVs outside `0..1` show.
+---@param wrap PudimBasicsGl.TextureWrap
+function Texture:set_wrap(wrap) end
+
+---`false` after `destroy()` or once every window it could be drawn in is gone.
+---@return boolean
+function Texture:is_valid() end
+
+---`true` for textures made with `pb.texture.create_target`.
+---@return boolean
+function Texture:is_target() end
+
+---Free the GPU memory now instead of waiting for the garbage collector.
+function Texture:destroy() end
+
+---Texture loading and rendering module
 ---@class PudimBasicsGl.texture
 PudimBasicsGl.texture = {}
-
----@class Texture
----Opaque texture handle (userdata)
----@field draw fun(self: Texture, x: number, y: number, width?: number, height?: number) Draw texture at position
----@field draw_tinted fun(self: Texture, x: number, y: number, width: number, height: number, r: number, g: number, b: number, a?: number) Draw texture with color tint
----@field draw_rotated fun(self: Texture, x: number, y: number, width: number, height: number, angle: number) Draw rotated texture (angle in degrees)
----@field draw_ex fun(self: Texture, x: number, y: number, width: number, height: number, angle: number, origin_x?: number, origin_y?: number, r?: number, g?: number, b?: number, a?: number) Draw with full options
----@field draw_region fun(self: Texture, x: number, y: number, width: number, height: number, src_x: number, src_y: number, src_width: number, src_height: number) Draw a portion of texture (sprite sheet)
----@field draw_region_ex fun(self: Texture, x: number, y: number, width: number, height: number, src_x: number, src_y: number, src_width: number, src_height: number, angle?: number, origin_x?: number, origin_y?: number, r?: number, g?: number, b?: number, a?: number) Draw region with full options
----@field get_size fun(self: Texture): integer, integer Get texture dimensions
----@field get_width fun(self: Texture): integer Get texture width
----@field get_height fun(self: Texture): integer Get texture height
----@field destroy fun(self: Texture) Destroy texture and free resources
----@field is_valid fun(self: Texture): boolean `false` after destroy() or once every window it could be drawn in is gone
----@field is_target fun(self: Texture): boolean `true` for textures made with `texture.create_target`
----@field set_filter fun(self: Texture, filter: "nearest"|"linear") Scaling filter: `"nearest"` for pixel art (default for created/loaded textures), `"linear"` for smooth
----@field set_wrap fun(self: Texture, wrap: "clamp"|"repeat"|"mirror") What UVs outside `0..1` show (default `"clamp"`)
----@field draw_quad fun(self: Texture, points: number[], uvs?: number[], r?: number, g?: number, b?: number, a?: number) Draw any quad: `points = {x1,y1, x2,y2, x3,y3, x4,y4}` (e.g. TL, TR, BR, BL) and `uvs` in the same order (default the whole texture)
 
 ---Load a texture from an image file.
 ---
@@ -808,10 +1230,10 @@ PudimBasicsGl.texture = {}
 ---local tex, err = pb.texture.load("assets/player.png")
 ---if not tex then print("Error: " .. err) end
 ---```
----@overload fun(self: PudimBasicsGl.texture, filepath: string): Texture?
 ---@param filepath string Path to the image file
----@return Texture? texture The loaded texture, or `nil` on failure
+---@return PudimBasicsGl.Texture? texture The loaded texture, or `nil` on failure
 ---@return string? error Error message if loading failed
+---@overload fun(self: PudimBasicsGl.texture, filepath: string): PudimBasicsGl.Texture?
 function PudimBasicsGl.texture.load(filepath) end
 
 ---Load a texture with **chroma key** transparency.
@@ -824,13 +1246,13 @@ function PudimBasicsGl.texture.load(filepath) end
 ----- Make magenta (255, 0, 255) pixels transparent
 ---local tex = pb.texture.load_with_colorkey("sprite.bmp", 255, 0, 255)
 ---```
----@overload fun(self: PudimBasicsGl.texture, filepath: string, r: integer, g: integer, b: integer): Texture?
 ---@param filepath string Path to the image file
 ---@param r integer Red component of the chroma key (`0`–`255`)
 ---@param g integer Green component of the chroma key (`0`–`255`)
 ---@param b integer Blue component of the chroma key (`0`–`255`)
----@return Texture? texture The loaded texture, or `nil` on failure
+---@return PudimBasicsGl.Texture? texture The loaded texture, or `nil` on failure
 ---@return string? error Error message if loading failed
+---@overload fun(self: PudimBasicsGl.texture, filepath: string, r: integer, g: integer, b: integer): PudimBasicsGl.Texture?
 function PudimBasicsGl.texture.load_with_colorkey(filepath, r, g, b) end
 
 ---Create an **empty texture** with optional RGBA pixel data.
@@ -844,12 +1266,12 @@ function PudimBasicsGl.texture.load_with_colorkey(filepath, r, g, b) end
 ---}
 ---local tex = pb.texture.create(2, 2, data)
 ---```
----@overload fun(self: PudimBasicsGl.texture, width: integer, height: integer, data?: table): Texture?
 ---@param width integer Texture width in pixels
 ---@param height integer Texture height in pixels
----@param data? table Optional array of RGBA bytes (`width * height * 4` values, each `0`–`255`)
----@return Texture? texture The created texture, or `nil` on failure
+---@param data? integer[] Optional array of RGBA bytes (`width * height * 4` values, each `0`–`255`)
+---@return PudimBasicsGl.Texture? texture The created texture, or `nil` on failure
 ---@return string? error Error message if creation failed
+---@overload fun(self: PudimBasicsGl.texture, width: integer, height: integer, data?: integer[]): PudimBasicsGl.Texture?
 function PudimBasicsGl.texture.create(width, height, data) end
 
 ---Flush pending texture draws to the GPU.
@@ -861,19 +1283,18 @@ function PudimBasicsGl.texture.flush() end
 ---`pb.renderer.set_target`. Like loaded images, row 0 is the top.
 ---@param width integer
 ---@param height integer
----@return Texture? texture
+---@return PudimBasicsGl.Texture? texture
 ---@return string? error
 function PudimBasicsGl.texture.create_target(width, height) end
 
 --------------------------------------------------------------------------------
--- Time Module
+-- pb.time: Time/delta time module
 --------------------------------------------------------------------------------
 
+---Frame time, FPS and sleeping. Every function also accepts method-style
+---calls (`pb.time:get()`).
 ---@class PudimBasicsGl.time
 PudimBasicsGl.time = {}
-
----Note: All `PudimBasicsGl.time.*` functions accept method-style calls (e.g. `pb.time:get()`),
----in addition to the module-style `pb.time.get()`.
 
 ---Get **total elapsed time** since the library was initialized.
 ---@return number time Time in seconds
@@ -909,141 +1330,156 @@ function PudimBasicsGl.time.update() end
 ---@return number fps Current FPS
 function PudimBasicsGl.time.fps() end
 
----**Busy-wait** sleep for a specified duration.
+---Pause the whole program for `seconds`, without using the CPU.
 ---
----> **Warning:** This blocks the thread with a spin-loop. For frame pacing
----> prefer **VSync** instead.
+---Works before any window exists (it uses the system's monotonic clock). For
+---frame pacing prefer **VSync**: sleeping inside the loop delays input too.
 ---@param seconds number Duration to sleep in seconds
 function PudimBasicsGl.time.sleep(seconds) end
 
 --------------------------------------------------------------------------------
--- Input Module
+-- pb.input: Keyboard, mouse and gamepad input
 --------------------------------------------------------------------------------
 
+---Keyboard, mouse and gamepad input
 ---@class PudimBasicsGl.input
----
---- Key constants (GLFW key codes)
----@field KEY_SPACE integer Space key
----@field KEY_ESCAPE integer Escape key
----@field KEY_ENTER integer Enter/Return key
----@field KEY_TAB integer Tab key
----@field KEY_BACKSPACE integer Backspace key
----
---- Arrow keys
----@field KEY_UP integer Up arrow
----@field KEY_DOWN integer Down arrow
----@field KEY_LEFT integer Left arrow
----@field KEY_RIGHT integer Right arrow
----
---- Letter keys (A-Z)
----@field KEY_A integer
----@field KEY_B integer
----@field KEY_C integer
----@field KEY_D integer
----@field KEY_E integer
----@field KEY_F integer
----@field KEY_G integer
----@field KEY_H integer
----@field KEY_I integer
----@field KEY_J integer
----@field KEY_K integer
----@field KEY_L integer
----@field KEY_M integer
----@field KEY_N integer
----@field KEY_O integer
----@field KEY_P integer
----@field KEY_Q integer
----@field KEY_R integer
----@field KEY_S integer
----@field KEY_T integer
----@field KEY_U integer
----@field KEY_V integer
----@field KEY_W integer
----@field KEY_X integer
----@field KEY_Y integer
----@field KEY_Z integer
----
---- Number keys (0-9)
----@field KEY_0 integer
----@field KEY_1 integer
----@field KEY_2 integer
----@field KEY_3 integer
----@field KEY_4 integer
----@field KEY_5 integer
----@field KEY_6 integer
----@field KEY_7 integer
----@field KEY_8 integer
----@field KEY_9 integer
----
---- Function keys (F1-F12)
----@field KEY_F1 integer
----@field KEY_F2 integer
----@field KEY_F3 integer
----@field KEY_F4 integer
----@field KEY_F5 integer
----@field KEY_F6 integer
----@field KEY_F7 integer
----@field KEY_F8 integer
----@field KEY_F9 integer
----@field KEY_F10 integer
----@field KEY_F11 integer
----@field KEY_F12 integer
----
---- Editing / navigation keys
----@field KEY_DELETE integer
----@field KEY_INSERT integer
----@field KEY_HOME integer
----@field KEY_END integer
----@field KEY_PAGE_UP integer
----@field KEY_PAGE_DOWN integer
----@field KEY_KP_ENTER integer Keypad Enter
----@field KEY_LEFT_SUPER integer Left Windows/Command key
----@field KEY_RIGHT_SUPER integer Right Windows/Command key
----
---- Modifier keys
----@field KEY_LEFT_SHIFT integer Left Shift
----@field KEY_RIGHT_SHIFT integer Right Shift
----@field KEY_LEFT_CTRL integer Left Control
----@field KEY_RIGHT_CTRL integer Right Control
----@field KEY_LEFT_ALT integer Left Alt
----@field KEY_RIGHT_ALT integer Right Alt
----
---- Mouse button constants
----@field MOUSE_LEFT integer Left mouse button
----@field MOUSE_RIGHT integer Right mouse button
----@field MOUSE_MIDDLE integer Middle mouse button
----@field MOUSE_4 integer Extra mouse button (back)
----@field MOUSE_5 integer Extra mouse button (forward)
----
---- Gamepad buttons (Xbox names; PlayStation aliases)
----@field GAMEPAD_A integer
----@field GAMEPAD_B integer
----@field GAMEPAD_X integer
----@field GAMEPAD_Y integer
----@field GAMEPAD_CROSS integer
----@field GAMEPAD_CIRCLE integer
----@field GAMEPAD_SQUARE integer
----@field GAMEPAD_TRIANGLE integer
----@field GAMEPAD_LEFT_BUMPER integer
----@field GAMEPAD_RIGHT_BUMPER integer
----@field GAMEPAD_BACK integer
----@field GAMEPAD_START integer
----@field GAMEPAD_GUIDE integer
----@field GAMEPAD_LEFT_THUMB integer
----@field GAMEPAD_RIGHT_THUMB integer
----@field GAMEPAD_DPAD_UP integer
----@field GAMEPAD_DPAD_RIGHT integer
----@field GAMEPAD_DPAD_DOWN integer
----@field GAMEPAD_DPAD_LEFT integer
----
---- Gamepad axes (sticks -1..1, triggers -1 released .. 1 fully pressed)
----@field GAMEPAD_AXIS_LEFT_X integer
----@field GAMEPAD_AXIS_LEFT_Y integer
----@field GAMEPAD_AXIS_RIGHT_X integer
----@field GAMEPAD_AXIS_RIGHT_Y integer
----@field GAMEPAD_AXIS_LEFT_TRIGGER integer
----@field GAMEPAD_AXIS_RIGHT_TRIGGER integer
 PudimBasicsGl.input = {}
+
+-- Key constants (GLFW key codes)
+---Space key
+PudimBasicsGl.input.KEY_SPACE = 32
+---Escape key
+PudimBasicsGl.input.KEY_ESCAPE = 256
+---Enter/Return key
+PudimBasicsGl.input.KEY_ENTER = 257
+---Tab key
+PudimBasicsGl.input.KEY_TAB = 258
+---Backspace key
+PudimBasicsGl.input.KEY_BACKSPACE = 259
+-- Arrow keys
+---Up arrow
+PudimBasicsGl.input.KEY_UP = 265
+---Down arrow
+PudimBasicsGl.input.KEY_DOWN = 264
+---Left arrow
+PudimBasicsGl.input.KEY_LEFT = 263
+---Right arrow
+PudimBasicsGl.input.KEY_RIGHT = 262
+-- Letter keys (A-Z)
+PudimBasicsGl.input.KEY_A = 65
+PudimBasicsGl.input.KEY_B = 66
+PudimBasicsGl.input.KEY_C = 67
+PudimBasicsGl.input.KEY_D = 68
+PudimBasicsGl.input.KEY_E = 69
+PudimBasicsGl.input.KEY_F = 70
+PudimBasicsGl.input.KEY_G = 71
+PudimBasicsGl.input.KEY_H = 72
+PudimBasicsGl.input.KEY_I = 73
+PudimBasicsGl.input.KEY_J = 74
+PudimBasicsGl.input.KEY_K = 75
+PudimBasicsGl.input.KEY_L = 76
+PudimBasicsGl.input.KEY_M = 77
+PudimBasicsGl.input.KEY_N = 78
+PudimBasicsGl.input.KEY_O = 79
+PudimBasicsGl.input.KEY_P = 80
+PudimBasicsGl.input.KEY_Q = 81
+PudimBasicsGl.input.KEY_R = 82
+PudimBasicsGl.input.KEY_S = 83
+PudimBasicsGl.input.KEY_T = 84
+PudimBasicsGl.input.KEY_U = 85
+PudimBasicsGl.input.KEY_V = 86
+PudimBasicsGl.input.KEY_W = 87
+PudimBasicsGl.input.KEY_X = 88
+PudimBasicsGl.input.KEY_Y = 89
+PudimBasicsGl.input.KEY_Z = 90
+-- Number keys (0-9)
+PudimBasicsGl.input.KEY_0 = 48
+PudimBasicsGl.input.KEY_1 = 49
+PudimBasicsGl.input.KEY_2 = 50
+PudimBasicsGl.input.KEY_3 = 51
+PudimBasicsGl.input.KEY_4 = 52
+PudimBasicsGl.input.KEY_5 = 53
+PudimBasicsGl.input.KEY_6 = 54
+PudimBasicsGl.input.KEY_7 = 55
+PudimBasicsGl.input.KEY_8 = 56
+PudimBasicsGl.input.KEY_9 = 57
+-- Function keys (F1-F12)
+PudimBasicsGl.input.KEY_F1 = 290
+PudimBasicsGl.input.KEY_F2 = 291
+PudimBasicsGl.input.KEY_F3 = 292
+PudimBasicsGl.input.KEY_F4 = 293
+PudimBasicsGl.input.KEY_F5 = 294
+PudimBasicsGl.input.KEY_F6 = 295
+PudimBasicsGl.input.KEY_F7 = 296
+PudimBasicsGl.input.KEY_F8 = 297
+PudimBasicsGl.input.KEY_F9 = 298
+PudimBasicsGl.input.KEY_F10 = 299
+PudimBasicsGl.input.KEY_F11 = 300
+PudimBasicsGl.input.KEY_F12 = 301
+-- Editing / navigation keys
+PudimBasicsGl.input.KEY_DELETE = 261
+PudimBasicsGl.input.KEY_INSERT = 260
+PudimBasicsGl.input.KEY_HOME = 268
+PudimBasicsGl.input.KEY_END = 269
+PudimBasicsGl.input.KEY_PAGE_UP = 266
+PudimBasicsGl.input.KEY_PAGE_DOWN = 267
+---Keypad Enter
+PudimBasicsGl.input.KEY_KP_ENTER = 335
+---Left Windows/Command key
+PudimBasicsGl.input.KEY_LEFT_SUPER = 343
+---Right Windows/Command key
+PudimBasicsGl.input.KEY_RIGHT_SUPER = 347
+-- Modifier keys
+---Left Shift
+PudimBasicsGl.input.KEY_LEFT_SHIFT = 340
+---Right Shift
+PudimBasicsGl.input.KEY_RIGHT_SHIFT = 344
+---Left Control
+PudimBasicsGl.input.KEY_LEFT_CTRL = 341
+---Right Control
+PudimBasicsGl.input.KEY_RIGHT_CTRL = 345
+---Left Alt
+PudimBasicsGl.input.KEY_LEFT_ALT = 342
+---Right Alt
+PudimBasicsGl.input.KEY_RIGHT_ALT = 346
+-- Mouse button constants
+---Left mouse button
+PudimBasicsGl.input.MOUSE_LEFT = 0
+---Right mouse button
+PudimBasicsGl.input.MOUSE_RIGHT = 1
+---Middle mouse button
+PudimBasicsGl.input.MOUSE_MIDDLE = 2
+---Extra mouse button (back)
+PudimBasicsGl.input.MOUSE_4 = 3
+---Extra mouse button (forward)
+PudimBasicsGl.input.MOUSE_5 = 4
+-- Gamepad buttons (Xbox names; PlayStation aliases)
+PudimBasicsGl.input.GAMEPAD_A = 0
+PudimBasicsGl.input.GAMEPAD_B = 1
+PudimBasicsGl.input.GAMEPAD_X = 2
+PudimBasicsGl.input.GAMEPAD_Y = 3
+PudimBasicsGl.input.GAMEPAD_CROSS = 0
+PudimBasicsGl.input.GAMEPAD_CIRCLE = 1
+PudimBasicsGl.input.GAMEPAD_SQUARE = 2
+PudimBasicsGl.input.GAMEPAD_TRIANGLE = 3
+PudimBasicsGl.input.GAMEPAD_LEFT_BUMPER = 4
+PudimBasicsGl.input.GAMEPAD_RIGHT_BUMPER = 5
+PudimBasicsGl.input.GAMEPAD_BACK = 6
+PudimBasicsGl.input.GAMEPAD_START = 7
+PudimBasicsGl.input.GAMEPAD_GUIDE = 8
+PudimBasicsGl.input.GAMEPAD_LEFT_THUMB = 9
+PudimBasicsGl.input.GAMEPAD_RIGHT_THUMB = 10
+PudimBasicsGl.input.GAMEPAD_DPAD_UP = 11
+PudimBasicsGl.input.GAMEPAD_DPAD_RIGHT = 12
+PudimBasicsGl.input.GAMEPAD_DPAD_DOWN = 13
+PudimBasicsGl.input.GAMEPAD_DPAD_LEFT = 14
+-- Gamepad axes (sticks -1..1, triggers -1 released .. 1 fully pressed)
+PudimBasicsGl.input.GAMEPAD_AXIS_LEFT_X = 0
+PudimBasicsGl.input.GAMEPAD_AXIS_LEFT_Y = 1
+PudimBasicsGl.input.GAMEPAD_AXIS_RIGHT_X = 2
+PudimBasicsGl.input.GAMEPAD_AXIS_RIGHT_Y = 3
+PudimBasicsGl.input.GAMEPAD_AXIS_LEFT_TRIGGER = 4
+PudimBasicsGl.input.GAMEPAD_AXIS_RIGHT_TRIGGER = 5
 
 ---Check if a key is **currently held down**.
 ---
@@ -1098,9 +1534,6 @@ function PudimBasicsGl.input.set_cursor_visible(visible) end
 ---When locked, the cursor is hidden and mouse movement reports raw deltas.
 ---@param locked boolean `true` to lock (disable) the cursor, `false` to unlock
 function PudimBasicsGl.input.set_cursor_locked(locked) end
-
--- ── Per-frame input ───────────────────────────────────────────────────────
--- A "frame" is the time between two `pb.window.poll_events()` calls.
 
 ---`true` only in the frame the key went down (menus, jumping, toggles).
 ---
@@ -1169,16 +1602,16 @@ function PudimBasicsGl.input.inject_scroll(dx, dy) end
 ---@param text string
 function PudimBasicsGl.input.inject_text(text) end
 
--- ── Gamepads (ids start at 1) ─────────────────────────────────────────────
-
 ---Ids of the connected gamepads (joysticks with a known mapping).
 ---@return integer[] ids
 function PudimBasicsGl.input.get_gamepads() end
 
+---Check if a gamepad is connected
 ---@param id? integer Gamepad id (default 1)
 ---@return boolean
 function PudimBasicsGl.input.is_gamepad_connected(id) end
 
+---Gamepad name, or `nil`
 ---@param id? integer
 ---@return string? name
 function PudimBasicsGl.input.get_gamepad_name(id) end
@@ -1196,6 +1629,7 @@ function PudimBasicsGl.input.get_gamepad_name(id) end
 ---@return number
 function PudimBasicsGl.input.get_gamepad_axis(id, axis) end
 
+---Gamepad buttons
 ---@param id integer
 ---@param button integer `GAMEPAD_*`
 ---@return boolean
@@ -1214,13 +1648,13 @@ function PudimBasicsGl.input.is_gamepad_button_just_pressed(id, button) end
 function PudimBasicsGl.input.is_gamepad_button_just_released(id, button) end
 
 --------------------------------------------------------------------------------
--- Audio Module
+-- pb.audio: Audio loading and playback module
 --------------------------------------------------------------------------------
 
----@class Sound
----Opaque sound handle (userdata). Loaded via `pb.audio.load()`.
+---A loaded sound or music (userdata), made with `pb.audio.load()`.
 ---
----Automatically freed by **garbage collection**, or manually via `:destroy()`.
+---Freed by the **garbage collector** or by `destroy()`. `tostring(sound)`
+---shows its length and whether it is playing.
 ---
 ---### Example
 ---```lua
@@ -1228,38 +1662,111 @@ function PudimBasicsGl.input.is_gamepad_button_just_released(id, button) end
 ---sfx:play()
 ---sfx:set_volume(0.5)
 ---```
----@field play fun(self: Sound) Play the sound from the beginning
----@field stop fun(self: Sound) Stop playback and rewind to start
----@field pause fun(self: Sound) Pause playback at the current position
----@field resume fun(self: Sound) Resume playback from where it was paused
----@field is_playing fun(self: Sound): boolean Check if the sound is currently playing
----@field set_looping fun(self: Sound, loop: boolean) Enable or disable looping
----@field is_looping fun(self: Sound): boolean Check if looping is enabled
----@field set_volume fun(self: Sound, volume: number) Set volume (`0.0` = silent, `1.0` = normal, `>1.0` = amplified)
----@field get_volume fun(self: Sound): number Get current volume
----@field set_pitch fun(self: Sound, pitch: number) Set pitch/speed (`1.0` = normal, `0.5` = half, `2.0` = double)
----@field get_pitch fun(self: Sound): number Get current pitch
----@field set_pan fun(self: Sound, pan: number) Stereo position: `-1` left, `0` center, `1` right
----@field get_pan fun(self: Sound): number
----@field get_duration fun(self: Sound): number Length in seconds (`0` if unknown)
----@field get_position fun(self: Sound): number Playback position in seconds
----@field seek fun(self: Sound, seconds: number): boolean Jump to a position
----@field is_streamed fun(self: Sound): boolean `true` if loaded with `{ stream = true }`
----@field destroy fun(self: Sound) Destroy the sound and free resources
+---@class PudimBasicsGl.Sound
+local Sound = {}
 
----@class SoundGroup
----A mixing group (e.g. music, sfx) made with `pb.audio.new_group()`.
----@field set_volume fun(self: SoundGroup, volume: number) Volume of every sound in the group
----@field get_volume fun(self: SoundGroup): number
----@field pause fun(self: SoundGroup) Pause every sound in the group
----@field resume fun(self: SoundGroup)
----@field is_paused fun(self: SoundGroup): boolean
----@field destroy fun(self: SoundGroup): true|nil, string? Fails while sounds still use the group
+---Play the sound from the beginning
+function Sound:play() end
 
----@class AudioLoadOptions
+---Stop playback and rewind to start
+function Sound:stop() end
+
+---Pause playback at the current position
+function Sound:pause() end
+
+---Resume playback from where it was paused
+function Sound:resume() end
+
+---Check if the sound is currently playing
+---@return boolean
+function Sound:is_playing() end
+
+---Enable or disable looping
+---@param loop boolean
+function Sound:set_looping(loop) end
+
+---Check if looping is enabled
+---@return boolean
+function Sound:is_looping() end
+
+---Set volume (`0.0` = silent, `1.0` = normal, `>1.0` = amplified)
+---@param volume number
+function Sound:set_volume(volume) end
+
+---Get current volume
+---@return number
+function Sound:get_volume() end
+
+---Set pitch/speed (`1.0` = normal, `0.5` = half, `2.0` = double)
+---@param pitch number
+function Sound:set_pitch(pitch) end
+
+---Get current pitch
+---@return number
+function Sound:get_pitch() end
+
+---Stereo position: `-1` left, `0` center, `1` right
+---@param pan number
+function Sound:set_pan(pan) end
+
+---Current stereo position
+---@return number
+function Sound:get_pan() end
+
+---Length in seconds (`0` if unknown)
+---@return number
+function Sound:get_duration() end
+
+---Playback position in seconds
+---@return number
+function Sound:get_position() end
+
+---Jump to a position
+---@param seconds number
+---@return boolean
+function Sound:seek(seconds) end
+
+---`true` if loaded with `{ stream = true }`
+---@return boolean
+function Sound:is_streamed() end
+
+---Destroy the sound and free resources
+function Sound:destroy() end
+
+---A mixing group (e.g. music, sfx) made with `pb.audio.new_group()`: its volume
+---and pause apply to every sound loaded with `{ group = group }`.
+---`tostring(group)` shows its volume and how many sounds use it.
+---@class PudimBasicsGl.SoundGroup
+local SoundGroup = {}
+
+---Set the volume of every sound in the group (multiplies each sound's own volume).
+---@param volume number `0` silent, `1` normal
+function SoundGroup:set_volume(volume) end
+
+---The group volume.
+---@return number volume
+function SoundGroup:get_volume() end
+
+---Pause every sound in the group (e.g. the game sounds while a menu is open).
+function SoundGroup:pause() end
+
+---Resume the sounds paused by `pause()`.
+function SoundGroup:resume() end
+
+---`true` between `pause()` and `resume()`.
+---@return boolean
+function SoundGroup:is_paused() end
+
+---Free the group. Fails while sounds still use it: destroy those first.
+---@return true|nil ok
+---@return string? error
+function SoundGroup:destroy() end
+
+---@class (exact) PudimBasicsGl.AudioLoadOptions
 ---@field stream? boolean Decode from disk while playing (long music) instead of loading it all
----@field group? SoundGroup Route the sound through this group
+---@field group? PudimBasicsGl.SoundGroup Route the sound through this group
 
+---Audio loading and playback module
 ---@class PudimBasicsGl.audio
 PudimBasicsGl.audio = {}
 
@@ -1275,11 +1782,11 @@ PudimBasicsGl.audio = {}
 ---    music:play()
 ---end
 ---```
----@overload fun(self: PudimBasicsGl.audio, filepath: string, options?: AudioLoadOptions): Sound?, string?
 ---@param filepath string Path to the audio file
----@param options? AudioLoadOptions `{ stream = true, group = music_group }`
----@return Sound? sound The loaded sound, or `nil` on failure
+---@param options? PudimBasicsGl.AudioLoadOptions `{ stream = true, group = music_group }`
+---@return PudimBasicsGl.Sound? sound The loaded sound, or `nil` on failure
 ---@return string? error Error message if loading failed
+---@overload fun(self: PudimBasicsGl.audio, filepath: string, options?: PudimBasicsGl.AudioLoadOptions): PudimBasicsGl.Sound?, string?
 function PudimBasicsGl.audio.load(filepath, options) end
 
 ---Create a mixing group with its own volume and pause/resume.
@@ -1290,7 +1797,7 @@ function PudimBasicsGl.audio.load(filepath, options) end
 ---local song = pb.audio.load("theme.mp3", { stream = true, group = music })
 ---music:set_volume(0.4)
 ---```
----@return SoundGroup? group
+---@return PudimBasicsGl.SoundGroup? group
 ---@return string? error
 function PudimBasicsGl.audio.new_group() end
 
@@ -1307,15 +1814,16 @@ function PudimBasicsGl.audio.set_master_volume(volume) end
 ---@return number volume Current master volume
 function PudimBasicsGl.audio.get_master_volume() end
 
----Shutdown the audio engine and release **all** audio resources.
+---Shut down the audio engine and release **all** audio resources.
+---
+---Live sounds and groups become inert; the engine starts again on the next
+---`load`.
 function PudimBasicsGl.audio.shutdown() end
----(Live sounds and groups become inert; the engine starts again on the next `load`.)
 
 --------------------------------------------------------------------------------
--- Text Module
+-- pb.text: Text rendering and font module
 --------------------------------------------------------------------------------
 
----@class Font
 ---Opaque font handle (userdata). Loaded via `pb.text.load()`.
 ---
 ---Automatically freed by **garbage collection**, or manually via `:destroy()`.
@@ -1326,13 +1834,41 @@ function PudimBasicsGl.audio.shutdown() end
 ---font:draw("Hello!", 10, 10, 1.0, 1.0, 1.0, 1.0)
 ---local w, h = font:measure("Hello!")
 ---```
----@field draw fun(self: Font, text: string, x: number, y: number, r: number|Color, g?: number, b?: number, a?: number) Draw text at position with color
----@field measure fun(self: Font, text: string): number, number Measure text width and height without drawing
----@field set_size fun(self: Font, size: number) Change font size (re-rasterizes the glyph atlas)
----@field get_size fun(self: Font): number Get current font size in pixels
----@field get_line_height fun(self: Font): number Get line height in pixels
----@field destroy fun(self: Font) Destroy font and free resources
+---@class PudimBasicsGl.Font
+local Font = {}
 
+---Draw text at position with color
+---@param text string
+---@param x number
+---@param y number
+---@param r number|PudimBasicsGl.Color
+---@param g? number
+---@param b? number
+---@param a? number
+function Font:draw(text, x, y, r, g, b, a) end
+
+---Measure text width and height without drawing
+---@param text string
+---@return number
+---@return number
+function Font:measure(text) end
+
+---Change font size (re-rasterizes the glyph atlas)
+---@param size number
+function Font:set_size(size) end
+
+---Get current font size in pixels
+---@return number
+function Font:get_size() end
+
+---Get line height in pixels
+---@return number
+function Font:get_line_height() end
+
+---Destroy font and free resources
+function Font:destroy() end
+
+---Text rendering and font module
 ---@class PudimBasicsGl.text
 PudimBasicsGl.text = {}
 
@@ -1344,11 +1880,11 @@ PudimBasicsGl.text = {}
 ---```lua
 ---local font = pb.text.load("/usr/share/fonts/noto/NotoSans-Regular.ttf", 20)
 ---```
----@overload fun(self: PudimBasicsGl.text, filepath: string, size?: number): Font?, string?
 ---@param filepath string Path to the `.ttf` font file
 ---@param size? number Font size in pixels (default: `24`)
----@return Font? font The loaded font, or `nil` on failure
+---@return PudimBasicsGl.Font? font The loaded font, or `nil` on failure
 ---@return string? error Error message if loading failed
+---@overload fun(self: PudimBasicsGl.text, filepath: string, size?: number): PudimBasicsGl.Font?, string?
 function PudimBasicsGl.text.load(filepath, size) end
 
 ---Flush pending text draws to the GPU.
@@ -1357,9 +1893,10 @@ function PudimBasicsGl.text.load(filepath, size) end
 function PudimBasicsGl.text.flush() end
 
 --------------------------------------------------------------------------------
--- Camera Module
+-- pb.camera: 2D camera module
 --------------------------------------------------------------------------------
 
+---2D camera module
 ---@class PudimBasicsGl.camera
 PudimBasicsGl.camera = {}
 
@@ -1458,10 +1995,9 @@ function PudimBasicsGl.camera.screen_to_world(sx, sy) end
 function PudimBasicsGl.camera.world_to_screen(wx, wy) end
 
 --------------------------------------------------------------------------------
--- Shader Module
+-- pb.shader: Custom shader module
 --------------------------------------------------------------------------------
 
----@class Shader
 ---Opaque shader program handle (userdata).
 ---
 ---### Example
@@ -1471,20 +2007,73 @@ function PudimBasicsGl.camera.world_to_screen(wx, wy) end
 ---shader:set_float("u_time", pb.time.get())
 ---shader:unuse()
 ---```
----@field use fun(self: Shader) Draw primitives and textures with this shader until `unuse()` (flushes pending batches). Primitives: `0: vec2 aPos`, `1: vec4 aColor`; textures: `0: vec2 aPos`, `1: vec2 aTexCoord`, `2: vec4 aColor`. `projection`, `pointSize` and `textureSampler` uniforms are filled in when declared.
----@field unuse fun(self: Shader) Return to the built-in shaders (flushes pending batches)
----@field set_int fun(self: Shader, name: string, value: integer) Set an `int` uniform
----@field set_float fun(self: Shader, name: string, value: number) Set a `float` uniform
----@field set_vec2 fun(self: Shader, name: string, x: number, y: number) Set a `vec2` uniform
----@field set_vec3 fun(self: Shader, name: string, x: number, y: number, z: number) Set a `vec3` uniform
----@field set_vec4 fun(self: Shader, name: string, x: number, y: number, z: number, w: number) Set a `vec4` uniform
----@field set_mat4 fun(self: Shader, name: string, matrix: number[]) Set a `mat4` uniform (16 floats, column-major)
----@field get_id fun(self: Shader): integer Get the OpenGL program ID
----@field is_valid fun(self: Shader): boolean `false` after destroy() or once every window it could be used in is gone
----@field reload fun(self: Shader): true|nil, string? Rebuild a shader made with `shader.load` from its files. On a compile error the old program stays in use
----@field reload_if_changed fun(self: Shader): boolean|nil, string? `true` if its files changed and it was rebuilt, `false` if unchanged, `nil, err` if the edit does not compile (reported once per change)
----@field destroy fun(self: Shader) Destroy the shader and free GPU resources
+---@class PudimBasicsGl.Shader
+local Shader = {}
 
+---Draw primitives and textures with this shader until `unuse()` (flushes pending batches). Primitives: `0: vec2 aPos`, `1: vec4 aColor`; textures: `0: vec2 aPos`, `1: vec2 aTexCoord`, `2: vec4 aColor`. `projection`, `pointSize` and `textureSampler` uniforms are filled in when declared.
+function Shader:use() end
+
+---Return to the built-in shaders (flushes pending batches)
+function Shader:unuse() end
+
+---Set an `int` uniform
+---@param name string
+---@param value integer
+function Shader:set_int(name, value) end
+
+---Set a `float` uniform
+---@param name string
+---@param value number
+function Shader:set_float(name, value) end
+
+---Set a `vec2` uniform
+---@param name string
+---@param x number
+---@param y number
+function Shader:set_vec2(name, x, y) end
+
+---Set a `vec3` uniform
+---@param name string
+---@param x number
+---@param y number
+---@param z number
+function Shader:set_vec3(name, x, y, z) end
+
+---Set a `vec4` uniform
+---@param name string
+---@param x number
+---@param y number
+---@param z number
+---@param w number
+function Shader:set_vec4(name, x, y, z, w) end
+
+---Set a `mat4` uniform (16 floats, column-major)
+---@param name string
+---@param matrix number[]
+function Shader:set_mat4(name, matrix) end
+
+---Get the OpenGL program ID
+---@return integer
+function Shader:get_id() end
+
+---`false` after destroy() or once every window it could be used in is gone
+---@return boolean
+function Shader:is_valid() end
+
+---Rebuild a shader made with `shader.load` from its files. On a compile error the old program stays in use
+---@return true|nil
+---@return string?
+function Shader:reload() end
+
+---`true` if its files changed and it was rebuilt, `false` if unchanged, `nil, err` if the edit does not compile (reported once per change)
+---@return boolean|nil
+---@return string?
+function Shader:reload_if_changed() end
+
+---Destroy the shader and free GPU resources
+function Shader:destroy() end
+
+---Custom shader module
 ---@class PudimBasicsGl.shader
 PudimBasicsGl.shader = {}
 
@@ -1502,7 +2091,7 @@ PudimBasicsGl.shader = {}
 ---```
 ---@param vertex_src string GLSL vertex shader source code
 ---@param fragment_src string GLSL fragment shader source code
----@return Shader? shader The compiled shader program, or `nil` on failure
+---@return PudimBasicsGl.Shader? shader The compiled shader program, or `nil` on failure
 ---@return string? error Error message if compilation/linking failed
 function PudimBasicsGl.shader.create(vertex_src, fragment_src) end
 
@@ -1514,7 +2103,7 @@ function PudimBasicsGl.shader.create(vertex_src, fragment_src) end
 ---```
 ---@param vertex_path string Path to the vertex shader file
 ---@param fragment_path string Path to the fragment shader file
----@return Shader? shader The compiled shader program, or `nil` on failure
+---@return PudimBasicsGl.Shader? shader The compiled shader program, or `nil` on failure
 ---@return string? error Error message if loading/compilation failed
 function PudimBasicsGl.shader.load(vertex_path, fragment_path) end
 
@@ -1523,34 +2112,39 @@ function PudimBasicsGl.shader.load(vertex_path, fragment_path) end
 function PudimBasicsGl.shader.unuse() end
 
 --------------------------------------------------------------------------------
--- Math Module
+-- pb.math: Vector math and utility functions
 --------------------------------------------------------------------------------
 
----@class Vec2
+---@alias PudimBasicsGl.Vec PudimBasicsGl.Vec2|PudimBasicsGl.Vec3|PudimBasicsGl.Vec4
+
 ---A 2D vector table.
+---@class PudimBasicsGl.Vec2
 ---@field x number X component
 ---@field y number Y component
 
----@class Vec3
 ---A 3D vector table.
+---@class PudimBasicsGl.Vec3
 ---@field x number X component
 ---@field y number Y component
 ---@field z number Z component
 
----@class Vec4
 ---A 4D vector table.
+---@class PudimBasicsGl.Vec4
 ---@field x number X component
 ---@field y number Y component
 ---@field z number Z component
 ---@field w number W component
 
----@alias Vec Vec2|Vec3|Vec4
-
+---Vector math and utility functions
 ---@class PudimBasicsGl.math
----@field PI number Pi (`~3.14159`)
----@field TAU number Tau = 2π (`~6.28318`)
----@field HALF_PI number Half Pi = π/2 (`~1.5708`)
 PudimBasicsGl.math = {}
+
+---π
+PudimBasicsGl.math.PI = 3.1415926535897931
+---2π, a full turn in radians
+PudimBasicsGl.math.TAU = 6.2831853071795862
+---π/2, a quarter turn
+PudimBasicsGl.math.HALF_PI = 1.5707963267948966
 
 ---**Linear interpolation** between two values.
 ---
@@ -1595,14 +2189,14 @@ function PudimBasicsGl.math.degrees(radians) end
 ---```
 ---@param x? number X component (default `0`)
 ---@param y? number Y component (default `0`)
----@return Vec2 vec The vector table
+---@return PudimBasicsGl.Vec2 vec The vector table
 function PudimBasicsGl.math.vec2(x, y) end
 
 ---Create a **3D vector** table `{x, y, z}`.
 ---@param x? number X component (default `0`)
 ---@param y? number Y component (default `0`)
 ---@param z? number Z component (default `0`)
----@return Vec3 vec The vector table
+---@return PudimBasicsGl.Vec3 vec The vector table
 function PudimBasicsGl.math.vec3(x, y, z) end
 
 ---Create a **4D vector** table `{x, y, z, w}`.
@@ -1610,7 +2204,7 @@ function PudimBasicsGl.math.vec3(x, y, z) end
 ---@param y? number Y component (default `0`)
 ---@param z? number Z component (default `0`)
 ---@param w? number W component (default `0`)
----@return Vec4 vec The vector table
+---@return PudimBasicsGl.Vec4 vec The vector table
 function PudimBasicsGl.math.vec4(x, y, z, w) end
 
 ---**Add** two vectors (works with `Vec2`, `Vec3`, or `Vec4`).
@@ -1620,15 +2214,15 @@ function PudimBasicsGl.math.vec4(x, y, z, w) end
 ---local v = pb.math.vec_add(pb.math.vec2(1, 2), pb.math.vec2(3, 4))
 ----- v = {x=4, y=6}
 ---```
----@param v1 Vec First vector
----@param v2 Vec Second vector
----@return Vec result Sum vector (same dimension as inputs)
+---@param v1 PudimBasicsGl.Vec First vector
+---@param v2 PudimBasicsGl.Vec Second vector
+---@return PudimBasicsGl.Vec result Sum vector (same dimension as inputs)
 function PudimBasicsGl.math.vec_add(v1, v2) end
 
 ---**Subtract** two vectors (`v1 - v2`).
----@param v1 Vec First vector
----@param v2 Vec Second vector
----@return Vec result Difference vector
+---@param v1 PudimBasicsGl.Vec First vector
+---@param v2 PudimBasicsGl.Vec Second vector
+---@return PudimBasicsGl.Vec result Difference vector
 function PudimBasicsGl.math.vec_sub(v1, v2) end
 
 ---**Scale** a vector by a scalar factor.
@@ -1637,33 +2231,46 @@ function PudimBasicsGl.math.vec_sub(v1, v2) end
 ---```lua
 ---local doubled = pb.math.vec_scale(velocity, 2.0)
 ---```
----@param v Vec Vector to scale
+---@param v PudimBasicsGl.Vec Vector to scale
 ---@param scalar number Scale factor
----@return Vec result Scaled vector
+---@return PudimBasicsGl.Vec result Scaled vector
 function PudimBasicsGl.math.vec_scale(v, scalar) end
 
 ---Get the **length** (magnitude) of a vector.
----@param v Vec Vector
+---@param v PudimBasicsGl.Vec Vector
 ---@return number length Vector length (Euclidean norm)
 function PudimBasicsGl.math.vec_length(v) end
 
 ---**Normalize** a vector (make it unit length).
 ---
 ---Returns a zero vector if the input length is `~0`.
----@param v Vec Vector to normalize
----@return Vec result Normalized vector
+---@param v PudimBasicsGl.Vec Vector to normalize
+---@return PudimBasicsGl.Vec result Normalized vector
 function PudimBasicsGl.math.vec_normalize(v) end
 
 ---Compute the **dot product** of two vectors.
----@param v1 Vec First vector
----@param v2 Vec Second vector
+---@param v1 PudimBasicsGl.Vec First vector
+---@param v2 PudimBasicsGl.Vec Second vector
 ---@return number result Dot product
 function PudimBasicsGl.math.vec_dot(v1, v2) end
 
 --------------------------------------------------------------------------------
--- Studio Module
+-- pb.studio: Tools for building editors, studios, and exporters
 --------------------------------------------------------------------------------
 
+---Tracks files for changes (hot reload). Made with `pb.studio.watch`.
+---@class PudimBasicsGl.Watcher
+local Watcher = {}
+
+---Files added, changed or removed since the last poll (empty when nothing changed)
+---@return string[]
+function Watcher:poll() end
+
+---Watch one more file or directory
+---@param path string
+function Watcher:add(path) end
+
+---Tools for building editors, studios, and exporters
 ---@class PudimBasicsGl.studio
 PudimBasicsGl.studio = {}
 
@@ -1717,15 +2324,11 @@ function PudimBasicsGl.studio.copy_file(src, dest) end
 ---@return string? error
 function PudimBasicsGl.studio.make_dir(path) end
 
+---`true/false` plus `"file"` or `"directory"`
 ---@param path string
 ---@return boolean exists
 ---@return "file"|"directory"|nil kind
 function PudimBasicsGl.studio.exists(path) end
-
----@class Watcher
----Tracks files for changes (hot reload). Made with `pb.studio.watch`.
----@field poll fun(self: Watcher): string[] Files added, changed or removed since the last poll (empty when nothing changed)
----@field add fun(self: Watcher, path: string) Watch one more file or directory
 
 ---Watch files and/or directories (one level deep) for changes.
 ---
@@ -1740,26 +2343,60 @@ function PudimBasicsGl.studio.exists(path) end
 ---end
 ---```
 ---@param paths string|string[]
----@return Watcher
+---@return PudimBasicsGl.Watcher
 function PudimBasicsGl.studio.watch(paths) end
 
 --------------------------------------------------------------------------------
--- UI Module (Immediate Mode GUI)
+-- pb.ui: Immediate-mode GUI module (panels, buttons, sliders, checkboxes, text inputs, layouts)
 --------------------------------------------------------------------------------
 
+---@class (exact) PudimBasicsGl.UiLayoutOptions
+---@field x? number
+---@field y? number
+---@field w? number
+---@field direction? "column"|"row" Default `"column"`
+---@field spacing? number Gap between items (default: theme spacing, or the parent's)
+---@field item_height? number Default item height (default: theme item_height, or the parent's)
+---@field item_width? number Fixed item width in a row
+---@field columns? integer Split a row's width evenly between this many items
+
+---@class (exact) PudimBasicsGl.UiTheme
+---@field panel_bg? number[] Colors are `{r, g, b, a?}` (0–1)
+---@field panel_header? number[]
+---@field panel_border? number[]
+---@field title_text? number[]
+---@field text? number[]
+---@field text_muted? number[] Placeholders
+---@field button? number[] Default button color
+---@field button_text? number[]
+---@field border? number[]
+---@field slider_bg? number[]
+---@field slider_fill? number[]
+---@field slider_fill_active? number[]
+---@field input_bg? number[]
+---@field accent? number[] Focus outline, check mark, caret
+---@field header_height? number Panel title bar height
+---@field padding? number
+---@field spacing? number
+---@field item_height? number Default widget height in layouts
+---@field corner_radius? number `0` = square corners
+
+---Immediate-mode GUI module (panels, buttons, sliders, checkboxes, text inputs, layouts)
 ---@class PudimBasicsGl.ui
 PudimBasicsGl.ui = {}
 
 ---Set the font used by **all** UI widgets (labels, buttons, sliders).
 ---
 ---Must be called **before** `begin_frame()` (or at any time to switch fonts).
+---The UI keeps the font alive while it uses it; `font:destroy()` also removes
+---it from the UI, and `nil` clears it.
 ---
 ---### Example
 ---```lua
 ---local font = pb.text.load("font.ttf", 16)
 ---pb.ui.set_font(font)
 ---```
----@param font Font The loaded font to use
+---@param font PudimBasicsGl.Font|nil The loaded font to use, or `nil`
 function PudimBasicsGl.ui.set_font(font) end
 
 ---Begin a new **UI frame**.
@@ -1784,12 +2421,12 @@ function PudimBasicsGl.ui.end_frame() end
 
 ---Draw a **text label** at the given position.
 ---
+---Inside a layout, `x`/`y` can be omitted (the text is centered in the slot).
+---
 ---### Example
 ---```lua
 ---pb.ui.label("Score: 1200", 10, 10, 1.0, 1.0, 1.0, 1.0)
 ---```
----Inside a layout, `x`/`y` can be omitted (the text is centered in the slot).
----@overload fun(options: { text: string, x?: number, y?: number, color?: number[] })
 ---@param text string The text to display
 ---@param x? number X position (omit inside a layout)
 ---@param y? number Y position
@@ -1797,17 +2434,18 @@ function PudimBasicsGl.ui.end_frame() end
 ---@param g? number Green component (`0`–`1`, default `1`)
 ---@param b? number Blue component (`0`–`1`, default `1`)
 ---@param a? number Alpha component (`0`–`1`, default `1`)
+---@overload fun(options: { text: string, x?: number, y?: number, color?: number[] })
 function PudimBasicsGl.ui.label(text, x, y, r, g, b, a) end
 
 ---Draw a **panel** (dark rectangle with optional title bar).
+---
+---Returns the content area (below the title bar, inside the padding), ready
+---for `ui.begin_layout`.
 ---
 ---### Example
 ---```lua
 ---pb.ui.panel("Inventory", 10, 10, 300, 400)
 ---```
----Returns the content area (below the title bar, inside the padding), ready
----for `ui.begin_layout`.
----@overload fun(options: { title?: string, x: number, y: number, w: number, h: number }): number, number, number, number
 ---@param title? string Title text for the header bar (`nil` for no title)
 ---@param x number X position
 ---@param y number Y position
@@ -1817,6 +2455,7 @@ function PudimBasicsGl.ui.label(text, x, y, r, g, b, a) end
 ---@return number content_y
 ---@return number content_w
 ---@return number content_h
+---@overload fun(options: { title?: string, x: number, y: number, w: number, h: number }): number, number, number, number
 function PudimBasicsGl.ui.panel(title, x, y, w, h) end
 
 ---Draw an interactive **button**. Returns `true` when clicked (on mouse release).
@@ -1824,14 +2463,14 @@ function PudimBasicsGl.ui.panel(title, x, y, w, h) end
 ---Each button needs a **unique** `id` string so the UI system can track
 ---hover and active state across frames.
 ---
+---Also activated by Enter/Space while it has keyboard focus.
+---
 ---### Example
 ---```lua
 ---if pb.ui.button("btn_play", "Play", 100, 200, 120, 40) then
 ---    start_game()
 ---end
 ---```
----Also activated by Enter/Space while it has keyboard focus.
----@overload fun(options: { id: string, label?: string, x?: number, y?: number, w?: number, h?: number, color?: number[] }): boolean
 ---@param id string Unique identifier for this button
 ---@param label string Text displayed on the button
 ---@param x? number X position (omit inside a layout)
@@ -1842,6 +2481,7 @@ function PudimBasicsGl.ui.panel(title, x, y, w, h) end
 ---@param g? number Background green component
 ---@param b? number Background blue component
 ---@return boolean clicked `true` if the button was clicked this frame
+---@overload fun(options: { id: string, label?: string, x?: number, y?: number, w?: number, h?: number, color?: number[] }): boolean
 function PudimBasicsGl.ui.button(id, label, x, y, w, h, r, g, b) end
 
 ---Draw an interactive **slider** for adjusting a numeric value.
@@ -1849,12 +2489,12 @@ function PudimBasicsGl.ui.button(id, label, x, y, w, h, r, g, b) end
 ---Drag horizontally to change the value between `min` and `max`.
 ---Each slider needs a **unique** `id` string.
 ---
+---Left/Right arrows move it while it has keyboard focus.
+---
 ---### Example
 ---```lua
 ---volume = pb.ui.slider("vol", "Volume", 10, 100, 200, 20, volume, 0.0, 1.0)
 ---```
----Left/Right arrows move it while it has keyboard focus.
----@overload fun(options: { id: string, label?: string, value: number, min?: number, max?: number, step?: number, x?: number, y?: number, w?: number, h?: number }): number
 ---@param id string Unique identifier for this slider
 ---@param label string Label text displayed on the slider
 ---@param x number|nil X position (`nil` inside a layout)
@@ -1865,11 +2505,8 @@ function PudimBasicsGl.ui.button(id, label, x, y, w, h, r, g, b) end
 ---@param min number Minimum value
 ---@param max number Maximum value
 ---@return number value The (possibly updated) value
+---@overload fun(options: { id: string, label?: string, value: number, min?: number, max?: number, step?: number, x?: number, y?: number, w?: number, h?: number }): number
 function PudimBasicsGl.ui.slider(id, label, x, y, w, h, value, min, max) end
-
--- ── New widgets, layouts, focus and themes ────────────────────────────────
--- Every widget also takes a single options table, and coordinates may be
--- omitted inside `ui.begin_layout` ... `ui.end_layout`.
 
 ---Draw a **checkbox** with a label on its right. Click it (or focus it and
 ---press Enter/Space) to toggle.
@@ -1879,7 +2516,6 @@ function PudimBasicsGl.ui.slider(id, label, x, y, w, h, value, min, max) end
 ---sound_on = pb.ui.checkbox("sound", "Sound", sound_on, 20, 80)
 ---sound_on = pb.ui.checkbox{ id = "sound", label = "Sound", checked = sound_on }  -- in a layout
 ---```
----@overload fun(options: { id: string, label?: string, checked: boolean, x?: number, y?: number, w?: number, h?: number }): boolean
 ---@param id string
 ---@param label string
 ---@param checked boolean
@@ -1887,6 +2523,7 @@ function PudimBasicsGl.ui.slider(id, label, x, y, w, h, value, min, max) end
 ---@param y? number
 ---@param size? number Box size (default 20)
 ---@return boolean checked The new state
+---@overload fun(options: { id: string, label?: string, checked: boolean, x?: number, y?: number, w?: number, h?: number }): boolean
 function PudimBasicsGl.ui.checkbox(id, label, checked, x, y, size) end
 
 ---Single-line **text input** (UTF-8). Click it or Tab to it to type;
@@ -1899,7 +2536,6 @@ function PudimBasicsGl.ui.checkbox(id, label, checked, x, y, size) end
 ---name, _, submitted = pb.ui.text_input{ id = "name", text = name, placeholder = "Your name" }
 ---if submitted then save(name) end
 ---```
----@overload fun(options: { id: string, text: string, placeholder?: string, max_length?: integer, x?: number, y?: number, w?: number, h?: number }): string, boolean, boolean
 ---@param id string
 ---@param text string Current text
 ---@param x? number
@@ -1909,17 +2545,8 @@ function PudimBasicsGl.ui.checkbox(id, label, checked, x, y, size) end
 ---@return string text The (possibly edited) text
 ---@return boolean changed The text changed this frame
 ---@return boolean submitted Enter was pressed this frame
+---@overload fun(options: { id: string, text: string, placeholder?: string, max_length?: integer, x?: number, y?: number, w?: number, h?: number }): string, boolean, boolean
 function PudimBasicsGl.ui.text_input(id, text, x, y, w, h) end
-
----@class UiLayoutOptions
----@field x? number
----@field y? number
----@field w? number
----@field direction? "column"|"row" Default `"column"`
----@field spacing? number Gap between items (default: theme spacing, or the parent's)
----@field item_height? number Default item height (default: theme item_height, or the parent's)
----@field item_width? number Fixed item width in a row
----@field columns? integer Split a row's width evenly between this many items
 
 ---Start an automatic layout. Widgets without coordinates take its next slot.
 ---Without x/y the layout fills the next slot of the enclosing layout (nesting).
@@ -1936,11 +2563,11 @@ function PudimBasicsGl.ui.text_input(id, text, x, y, w, h) end
 ---pb.ui.end_layout()
 ---pb.ui.end_layout()
 ---```
----@overload fun(options: UiLayoutOptions)
 ---@param x? number
 ---@param y? number
 ---@param w? number
----@param options? UiLayoutOptions
+---@param options? PudimBasicsGl.UiLayoutOptions
+---@overload fun(options: PudimBasicsGl.UiLayoutOptions)
 function PudimBasicsGl.ui.begin_layout(x, y, w, options) end
 
 ---End the innermost layout.
@@ -1973,27 +2600,6 @@ function PudimBasicsGl.ui.set_focus(id) end
 ---@return boolean
 function PudimBasicsGl.ui.wants_keyboard() end
 
----@class UiTheme
----@field panel_bg? number[] Colors are `{r, g, b, a?}` (0–1)
----@field panel_header? number[]
----@field panel_border? number[]
----@field title_text? number[]
----@field text? number[]
----@field text_muted? number[] Placeholders
----@field button? number[] Default button color
----@field button_text? number[]
----@field border? number[]
----@field slider_bg? number[]
----@field slider_fill? number[]
----@field slider_fill_active? number[]
----@field input_bg? number[]
----@field accent? number[] Focus outline, check mark, caret
----@field header_height? number Panel title bar height
----@field padding? number
----@field spacing? number
----@field item_height? number Default widget height in layouts
----@field corner_radius? number `0` = square corners
-
 ---Change the UI look. Only the given keys change; `nil` restores the default.
 ---Unknown keys raise an error.
 ---
@@ -2001,11 +2607,33 @@ function PudimBasicsGl.ui.wants_keyboard() end
 ---```lua
 ---pb.ui.set_theme{ button = { 0.8, 0.3, 0.4 }, accent = { 1, 0.8, 0.2 }, corner_radius = 6 }
 ---```
----@param theme UiTheme|nil
+---@param theme PudimBasicsGl.UiTheme|nil
 function PudimBasicsGl.ui.set_theme(theme) end
 
 ---A copy of the current theme (every key filled in).
----@return UiTheme
+---@return PudimBasicsGl.UiTheme
 function PudimBasicsGl.ui.get_theme() end
+
+--------------------------------------------------------------------------------
+-- Short names of the types, kept for code annotated before 1.3
+--------------------------------------------------------------------------------
+
+---@alias Window PudimBasicsGl.Window
+---@alias Color PudimBasicsGl.Color
+---@alias PointList PudimBasicsGl.PointList
+---@alias BlendMode PudimBasicsGl.BlendMode
+---@alias Texture PudimBasicsGl.Texture
+---@alias Sound PudimBasicsGl.Sound
+---@alias SoundGroup PudimBasicsGl.SoundGroup
+---@alias AudioLoadOptions PudimBasicsGl.AudioLoadOptions
+---@alias Font PudimBasicsGl.Font
+---@alias Shader PudimBasicsGl.Shader
+---@alias Vec2 PudimBasicsGl.Vec2
+---@alias Vec3 PudimBasicsGl.Vec3
+---@alias Vec4 PudimBasicsGl.Vec4
+---@alias Vec PudimBasicsGl.Vec
+---@alias Watcher PudimBasicsGl.Watcher
+---@alias UiLayoutOptions PudimBasicsGl.UiLayoutOptions
+---@alias UiTheme PudimBasicsGl.UiTheme
 
 return PudimBasicsGl

@@ -1,0 +1,11 @@
+{
+    "$schema": "https://raw.githubusercontent.com/LuaLS/LLS-Addons/main/schemas/addon_config.schema.json",
+    "name": "PudimBasicsGl",
+    "words": [
+        "require%s*%(?%s*['\"]PudimBasicsGl['\"]"
+    ],
+    "settings": {
+        "Lua.hover.previewFields": 200,
+        "Lua.hover.enumsLimit": 20
+    }
+}

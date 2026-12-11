@@ -3,6 +3,7 @@
 #include <lualib.h>
 #include "../render/text.h"
 #include "../render/renderer.h"
+#include <stdio.h>
 
 #define FONT_METATABLE "PudimBasicsGl.Font"
 
@@ -151,6 +152,20 @@ static int l_font_gc(lua_State* L) {
 }
 
 // Metatable methods (instance methods on Font userdata)
+// tostring(font) -> "Font(24px)"
+static int l_font_tostring(lua_State* L) {
+    Font** font = check_font(L, 1);
+    if (!*font) {
+        lua_pushliteral(L, "Font(destroyed)");
+        return 1;
+    }
+    char buf[64];
+    snprintf(buf, sizeof(buf), "Font(%gpx, line height %g)", (double)(*font)->font_size,
+             (double)(*font)->line_height);
+    lua_pushstring(L, buf);
+    return 1;
+}
+
 static const luaL_Reg font_methods[] = {
     {"draw", l_font_draw},
     {"measure", l_font_measure},
@@ -179,6 +194,9 @@ void lua_register_text_api(lua_State* L) {
     lua_pushstring(L, "__gc");
     lua_pushcfunction(L, l_font_gc);
     lua_settable(L, -3);
+
+    lua_pushcfunction(L, l_font_tostring);
+    lua_setfield(L, -2, "__tostring");
 
     // Register methods
     luaL_setfuncs(L, font_methods, 0);

@@ -242,6 +242,19 @@ static const luaL_Reg shader_methods[] = {
     {NULL, NULL}
 };
 
+// tostring(shader) -> "Shader(program 3, files)"
+static int l_shader_tostring(lua_State* L) {
+    Shader** s = check_shader(L, 1);
+    if (!*s) {
+        lua_pushliteral(L, "Shader(destroyed)");
+        return 1;
+    }
+    lua_pushfstring(L, "Shader(program %d%s%s)", (int)(*s)->program,
+                    (*s)->vertex_path ? ", from files" : "",
+                    shader_is_valid(*s) ? "" : ", invalid");
+    return 1;
+}
+
 // Module functions
 static const luaL_Reg shader_functions[] = {
     {"create", l_shader_create},
@@ -259,6 +272,9 @@ void lua_register_shader_api(lua_State* L) {
 
     lua_pushcfunction(L, l_shader_gc);
     lua_setfield(L, -2, "__gc");
+
+    lua_pushcfunction(L, l_shader_tostring);
+    lua_setfield(L, -2, "__tostring");
 
     // Register instance methods
     luaL_setfuncs(L, shader_methods, 0);
