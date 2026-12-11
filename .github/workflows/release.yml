@@ -85,4 +85,9 @@ jobs:
             echo "::warning::LUAROCKS_API_KEY secret not set: skipping upload. Upload manually with: luarocks upload $ROCKSPEC"
             exit 0
           fi
+          # `luarocks upload` needs a JSON library in the interpreter that runs
+          # luarocks itself (Lua 5.1-5.3 on Ubuntu). dkjson is plain Lua, so
+          # one copy on LUA_PATH serves any version.
+          luarocks --lua-version 5.4 install --tree "$RUNNER_TEMP/json" dkjson
+          export LUA_PATH="$RUNNER_TEMP/json/share/lua/5.4/?.lua;;"
           luarocks --lua-version 5.4 upload "$ROCKSPEC" --api-key="$LUAROCKS_API_KEY"

@@ -121,6 +121,6 @@
 
 ## Próximos passos recomendados
 
-1. Publicar a `1.3.0-1` com a Fase 5 (`pb.run`, addon do LuaLS, `tostring`). O `release.yml` anexa ao release do GitHub a `.src.rock`, a rockspec e o zip do addon, e envia a rock ao LuaRocks pelo secret `LUAROCKS_API_KEY`.
+1. ✅ `1.3.0-1` publicada em 2026-12-11: o release do GitHub tem a `.src.rock`, a rockspec e o zip do addon do LuaLS; a rock está no LuaRocks. O envio automático falhou porque o `luarocks` do runner não tinha biblioteca JSON (a rock foi enviada à mão); o `release.yml` agora instala o `dkjson` antes do upload.
 2. Conferir no macOS e no Windows que a `1.3.0-1` instala pelo LuaRocks (a `1.2.0-1` não compilava no macOS).
 3. Decidir as recomendações de [docs/2.0-evaluation.md](docs/2.0-evaluation.md) e fazer a parte aditiva na 1.x (cores em qualquer formato, `renderer.begin()` sem tamanho).
