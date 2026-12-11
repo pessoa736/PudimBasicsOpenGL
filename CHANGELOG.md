@@ -8,6 +8,41 @@ revision: `MAJOR.MINOR.PATCH-REVISION` (the revision only changes when the
 rockspec alone changes). To release, rename `[Unreleased]` to the new version
 and run `lua scripts/new_release.lua X.Y.Z-1` (see the script for the steps).
 
+## [1.4.0] - 2026-12-11
+
+### Added
+
+- **`pb.math` vectors and matrices of any size.** One constructor,
+  `pb.math.vec(...)`, makes vectors of N components (a Lua list with a
+  metatable; `v.x`/`v.y`/`v.z`/`v.w` read and write components 1-4), and
+  `pb.math.mat(rows, cols, ...)` makes matrices of rows x cols stored as **one
+  flat list** in row-major order, with `rows` and `cols` fields. The `+ - * /`
+  operators and `pb.math.add/sub/mul/div` work between matrices, vectors and
+  numbers (matrix product, matrix x vector, vector x matrix, scaling, element
+  by element). New: `identity`, `dot`, `cross` (3D, or 2D as a number),
+  `length`, `normalize`, `distance`, `transpose`, `determinant`, `inverse`, and
+  `lerp` on vectors and matrices; methods on the objects (`v:length()`,
+  `m:get(i, j)`, `m:inverse()`...) and `tostring` (`Vec(1, 2)`, `Mat2x2(1, 2; 3, 4)`).
+  `shader:set_mat4` expects column-major order: pass `m:transpose()`.
+- The API generator writes `---@operator` annotations for classes
+  (`operators` in `api/*.lua`), so LuaLS types `v + w`, `A * v`, etc.
+
+### Deprecated
+
+- `pb.math.vec2`, `vec3`, `vec4`, `vec_add`, `vec_sub`, `vec_scale`,
+  `vec_length`, `vec_normalize`, `vec_dot` are now thin wrappers over the new
+  functions and will be removed in 2.0. Migration: `vec2(x, y)` → `vec(x, y)`,
+  `vec_add(a, b)` → `a + b`, `vec_scale(v, s)` → `v * s`,
+  `vec_length/normalize/dot` → `length/normalize/dot`.
+
+### Changed
+
+- The vectors returned by `vec2/vec3/vec4` and the old `vec_*` functions are
+  now `Vec` objects: `v.x`, `v.y`... work as before, but the components are
+  stored as a list (`v[1]`, `v[2]`), so `pairs(v)` no longer yields `"x"`, `"y"`.
+  `vec_add`, `vec_sub` and `vec_scale` now use every component (before, `w` was
+  dropped) and raise an error when the sizes differ.
+
 ## [1.3.0] - 2026-12-11
 
 ### Added

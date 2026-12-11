@@ -93,7 +93,7 @@
 ### Observações das Fases 3 e 4
 
 - A UI passou a ler o mouse do estado de input por frame: chame `window.poll_events()` uma vez por frame (os exemplos já fazem isso).
-- `PudimBasicsGl.VERSION` vem de `PB_VERSION` em `src/main.c` (hoje `1.3.0`). O `scripts/new_release.lua` recusa gerar um release com versão diferente.
+- `PudimBasicsGl.VERSION` vem de `PB_VERSION` em `src/main.c` (hoje `1.4.0`). O `scripts/new_release.lua` recusa gerar um release com versão diferente.
 - O watcher não é recursivo. Para subpastas, passe cada uma em `studio.watch{...}`.
 - Texto: sem kerning nem fallback entre fontes. Escrita da direita para a esquerda e CJK ficam fora.
 
@@ -116,6 +116,13 @@
 - Ao adicionar uma função em C, descreva-a em `api/<módulo>.lua` e rode `lua scripts/gen_api.lua`; o `test_api.lua` acusa o esquecimento.
 - O `--check` do LuaLS pela linha de comando não ativa addons de `userThirdParty` (isso acontece no editor). As anotações foram validadas com `lua-language-server --check` apontando para `library/`: nenhum diagnóstico no arquivo gerado, e erros de tipo de propósito num arquivo de teste foram acusados.
 - O LuaLS não acusa campo desconhecido num literal passado a uma classe `(exact)` (`pb.run{ updat = ... }`); o `pb.run` acusa em tempo de execução.
+
+## `pb.math` 1.4: vetores e matrizes de qualquer tamanho ✅
+
+- [x] `vec(...)` cria vetores de N componentes (lista com metatable; `v.x`..`v.w` são os componentes 1 a 4).
+- [x] `mat(linhas, colunas, ...)` cria matrizes NxM numa **lista plana** (row-major), com `rows` e `cols`.
+- [x] Operadores `+ - * /` e `add/sub/mul/div` entre matriz, vetor e número; `identity`, `dot`, `cross`, `length`, `normalize`, `distance`, `transpose`, `determinant`, `inverse`.
+- [x] `vec2/vec3/vec4` e `vec_*` viraram cápsulas obsoletas das funções novas; saem no 2.0.
 
 ---
 

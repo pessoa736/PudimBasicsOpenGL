@@ -90,7 +90,7 @@ static void register_shutdown_sentinel(lua_State* L) {
 // Module entry point - called when require("PudimBasicsGl") is used
 // Library version (MAJOR.MINOR.PATCH). Keep in sync with the rockspec:
 // scripts/new_release.lua refuses to release when they differ.
-#define PB_VERSION "1.3.0"
+#define PB_VERSION "1.4.0"
 
 int luaopen_PudimBasicsGl(lua_State* L) {
     register_shutdown_sentinel(L);
