@@ -548,19 +548,34 @@ A ordem entre primitivas, texturas e texto é preservada automaticamente (o batc
 <!-- api:math -->
 | Função | Descrição |
 |---|---|
-| `lerp(a, b, t)` | Interpolação linear |
+| `lerp(a, b, t)` | Interpolação linear (números, vetores, matrizes) |
 | `clamp(value, min, max)` | Limita um valor entre mínimo e máximo |
 | `radians(degrees)` | Converte graus em radianos |
 | `degrees(radians)` | Converte radianos em graus |
-| `vec2(x?, y?)` | Cria um vetor 2D `{x, y}` |
-| `vec3(x?, y?, z?)` | Cria um vetor 3D `{x, y, z}` |
-| `vec4(x?, y?, z?, w?)` | Cria um vetor 4D `{x, y, z, w}` |
-| `vec_add(v1, v2)` | Soma vetores |
-| `vec_sub(v1, v2)` | Subtrai vetores |
-| `vec_scale(v, scalar)` | Multiplica um vetor por um escalar |
-| `vec_length(v)` | Comprimento do vetor |
-| `vec_normalize(v)` | Normaliza o vetor |
-| `vec_dot(v1, v2)` | Produto escalar |
+| `vec(...)` | Cria um vetor de N componentes |
+| `mat(rows, cols, ...)` | Cria uma matriz linhas x colunas (lista plana) |
+| `identity(n)` | Matriz identidade n x n |
+| `add(a, b)` | a + b (números, vetores, matrizes) |
+| `sub(a, b)` | a - b (números, vetores, matrizes) |
+| `mul(a, b)` | a * b (produto de matrizes, matriz x vetor, escala) |
+| `div(a, b)` | a / b (elemento a elemento) |
+| `dot(a, b)` | Produto escalar |
+| `cross(a, b)` | Produto vetorial (3D, ou 2D como número) |
+| `length(v)` | Comprimento do vetor |
+| `normalize(v)` | Normaliza o vetor |
+| `distance(a, b)` | Distância entre dois pontos |
+| `transpose(m)` | Matriz transposta |
+| `determinant(m)` | Determinante de uma matriz quadrada |
+| `inverse(m)` | Inversa de uma matriz quadrada |
+| `vec2(x?, y?)` | Cria um vetor 2D (obsoleto) |
+| `vec3(x?, y?, z?)` | Cria um vetor 3D (obsoleto) |
+| `vec4(x?, y?, z?, w?)` | Cria um vetor 4D (obsoleto) |
+| `vec_add(v1, v2)` | Soma vetores (obsoleto) |
+| `vec_sub(v1, v2)` | Subtrai vetores (obsoleto) |
+| `vec_scale(v, scalar)` | Multiplica um vetor por um escalar (obsoleto) |
+| `vec_length(v)` | Comprimento do vetor (obsoleto) |
+| `vec_normalize(v)` | Normaliza o vetor (obsoleto) |
+| `vec_dot(v1, v2)` | Produto escalar (obsoleto) |
 <!-- /api:math -->
 
 **Constantes:** `pb.math.PI`, `pb.math.TAU`, `pb.math.HALF_PI`

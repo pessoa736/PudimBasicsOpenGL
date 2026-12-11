@@ -257,6 +257,10 @@ local function emit_class(api, out, c)
         if field[3] then line = line .. " " .. field[3] end
         out[#out + 1] = line
     end
+    for _, op in ipairs(c.operators or {}) do
+        out[#out + 1] = "---@operator " .. op[1] .. (op[2] and ("(" .. M.qualify(api, op[2]) .. ")") or "") ..
+            ": " .. M.qualify(api, op[3])
+    end
     local methods = M.methods_of(api, c)
     if #methods == 0 then
         out[#out + 1] = ""
@@ -435,6 +439,14 @@ local function md_class(api, out, c)
         out[#out + 1] = "|---|---|---|"
         for _, field in ipairs(c.fields) do
             out[#out + 1] = "| `" .. field[1] .. "` | " .. md_code(field[2]) .. " | " .. md_cell(field[3]) .. " |"
+        end
+        out[#out + 1] = ""
+    end
+    if c.operators and #c.operators > 0 then
+        out[#out + 1] = "| Operator | Operand | Result |"
+        out[#out + 1] = "|---|---|---|"
+        for _, op in ipairs(c.operators) do
+            out[#out + 1] = "| `" .. op[1] .. "` | " .. (op[2] and md_code(op[2]) or "") .. " | " .. md_code(op[3]) .. " |"
         end
         out[#out + 1] = ""
     end

@@ -72,6 +72,7 @@ written without `self`.
     instance = "texture",                    -- variable name used in the docs
     doc = [[...]], example = [[...]],
     fields = { { "r", "number", "description" } },
+    operators = { { "mul", "Mat|number", "Mat" }, { "unm", nil, "Mat" } },  -- ---@operator
     methods = { ... },                       -- same format as functions
     methods_from = "window",                 -- module functions taking this object are methods too
 }

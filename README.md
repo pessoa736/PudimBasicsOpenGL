@@ -511,19 +511,34 @@ A frame is the time between two `pb.window.poll_events()` calls, so call it once
 <!-- api:math -->
 | Function | Description |
 |---|---|
-| `lerp(a, b, t)` | Linear interpolation |
+| `lerp(a, b, t)` | Linear interpolation (numbers, vectors, matrices) |
 | `clamp(value, min, max)` | Clamp value between min and max |
 | `radians(degrees)` | Convert degrees to radians |
 | `degrees(radians)` | Convert radians to degrees |
-| `vec2(x?, y?)` | Create a 2D vector `{x, y}` |
-| `vec3(x?, y?, z?)` | Create a 3D vector `{x, y, z}` |
-| `vec4(x?, y?, z?, w?)` | Create a 4D vector `{x, y, z, w}` |
-| `vec_add(v1, v2)` | Add vectors |
-| `vec_sub(v1, v2)` | Subtract vectors |
-| `vec_scale(v, scalar)` | Scale vector by scalar |
-| `vec_length(v)` | Calculate vector length |
-| `vec_normalize(v)` | Normalize vector |
-| `vec_dot(v1, v2)` | Dot product of vectors |
+| `vec(...)` | Create a vector of N components |
+| `mat(rows, cols, ...)` | Create a rows x cols matrix (flat list) |
+| `identity(n)` | Identity matrix n x n |
+| `add(a, b)` | a + b (numbers, vectors, matrices) |
+| `sub(a, b)` | a - b (numbers, vectors, matrices) |
+| `mul(a, b)` | a * b (matrix product, matrix x vector, scale) |
+| `div(a, b)` | a / b (element by element) |
+| `dot(a, b)` | Dot product of vectors |
+| `cross(a, b)` | Cross product (3D, or 2D as a number) |
+| `length(v)` | Vector length |
+| `normalize(v)` | Normalize vector |
+| `distance(a, b)` | Distance between two points |
+| `transpose(m)` | Transposed matrix |
+| `determinant(m)` | Determinant of a square matrix |
+| `inverse(m)` | Inverse of a square matrix |
+| `vec2(x?, y?)` | Create a 2D vector (deprecated) |
+| `vec3(x?, y?, z?)` | Create a 3D vector (deprecated) |
+| `vec4(x?, y?, z?, w?)` | Create a 4D vector (deprecated) |
+| `vec_add(v1, v2)` | Add vectors (deprecated) |
+| `vec_sub(v1, v2)` | Subtract vectors (deprecated) |
+| `vec_scale(v, scalar)` | Scale a vector (deprecated) |
+| `vec_length(v)` | Vector length (deprecated) |
+| `vec_normalize(v)` | Normalize a vector (deprecated) |
+| `vec_dot(v1, v2)` | Dot product (deprecated) |
 <!-- /api:math -->
 
 **Constants:** `pb.math.PI`, `pb.math.TAU`, `pb.math.HALF_PI`

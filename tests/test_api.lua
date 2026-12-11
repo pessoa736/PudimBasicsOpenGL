@@ -103,7 +103,9 @@ for _, m in ipairs({ api.root, table.unpack(api.modules) }) do
     for _, c in ipairs(m.classes or {}) do
         if c.metatable then
             local mt = registry[c.metatable]
-            local methods = type(mt) == "table" and mt.__index
+            -- __index may be a function (Vec reads v.x); then the methods
+            -- table is kept as __methods
+            local methods = type(mt) == "table" and (type(mt.__index) == "table" and mt.__index or mt.__methods)
             T.check(c.name .. ": metatable " .. c.metatable .. " exists", type(methods) == "table")
             if type(methods) == "table" then
                 local actual = {}

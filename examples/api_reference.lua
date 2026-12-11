@@ -167,15 +167,22 @@
     pb.math.clamp(value, min, max)             -> number
     pb.math.radians(degrees)                   -> number
     pb.math.degrees(radians)                   -> number
-    pb.math.vec2(x, y)                         -> {x, y}
-    pb.math.vec3(x, y, z)                      -> {x, y, z}
-    pb.math.vec4(x, y, z, w)                   -> {x, y, z, w}
-    pb.math.vec_add(v1, v2)                    -> vector
-    pb.math.vec_sub(v1, v2)                    -> vector
-    pb.math.vec_scale(v, scalar)               -> vector
-    pb.math.vec_length(v)                      -> number
-    pb.math.vec_normalize(v)                   -> vector
-    pb.math.vec_dot(v1, v2)                    -> number
+    pb.math.vec(c1, c2, ..., cN)               -> Vec  (list; v.x/v.y/v.z/v.w)
+    pb.math.vec(list)                          -> Vec
+    pb.math.mat(rows, cols, v1, ..., vN)       -> Mat  (one flat list, row-major)
+    pb.math.mat(rows, cols, {values})          -> Mat
+    pb.math.identity(n)                        -> Mat
+    pb.math.add(a, b) / sub / mul / div        -> number|Vec|Mat  (also + - * /)
+    pb.math.dot(a, b)                          -> number
+    pb.math.cross(a, b)                        -> Vec (3D) | number (2D)
+    pb.math.length(v)                          -> number
+    pb.math.normalize(v)                       -> Vec
+    pb.math.distance(a, b)                     -> number
+    pb.math.transpose(m)                       -> Mat
+    pb.math.determinant(m)                     -> number
+    pb.math.inverse(m)                         -> Mat | nil, error
+    v:dot(w) v:cross(w) v:length() v:normalize() v:distance(w) v:lerp(w, t) v:unpack()
+    m:get(i, j) m:set(i, j, x) m:row(i) m:col(j) m:transpose() m:determinant() m:inverse() m:unpack()
     -- Constants: pb.math.PI, pb.math.TAU, pb.math.HALF_PI
 
     pb.studio

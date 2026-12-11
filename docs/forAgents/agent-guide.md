@@ -10,7 +10,7 @@
 | Install | `luarocks install pudimbasicsgl` |
 | Require | `local pb = require("PudimBasicsGl")` |
 | Platform | Linux, Windows (MinGW/MSYS2), macOS (experimental) |
-| Version | `pb.VERSION` (e.g. `"1.3.0"`) |
+| Version | `pb.VERSION` (e.g. `"1.4.0"`) |
 | Graphics API | OpenGL 3.3 Core |
 | Full API reference | [`docs/api.md`](../api.md) (generated from `api/*.lua`, always matches the code) |
 | Editor annotations | `luals-addon/` (LuaLS addon) or `library/PudimBasicsGl.lua` |
@@ -390,7 +390,7 @@ shd:is_valid()          --> boolean
 shd:destroy()
 ```
 
-### 3.10 `pb.math` — Vector Math & Utilities
+### 3.10 `pb.math` — Vectors, Matrices & Utilities
 
 ```lua
 -- Scalar utilities
@@ -399,18 +399,28 @@ pb.math.clamp(val, min, max)        --> number
 pb.math.radians(degrees)            --> number
 pb.math.degrees(radians)            --> number
 
--- Vector creation (returns tables with x, y, z, w fields)
-local v2 = pb.math.vec2(1.0, 2.0)        --> {x=1.0, y=2.0}
-local v3 = pb.math.vec3(1.0, 2.0, 3.0)   --> {x=1.0, y=2.0, z=3.0}
-local v4 = pb.math.vec4(1, 2, 3, 4)      --> {x=1, y=2, z=3, w=4}
+-- Vectors of any size: a Lua list with a metatable ({1, 2, 3})
+local v  = pb.math.vec(1.0, 2.0)          --> Vec(1, 2); v.x, v.y, v[1], #v == 2
+local v5 = pb.math.vec({1, 2, 3, 4, 5})   --> 5D vector from a list
+-- v.x / v.y / v.z / v.w read and write components 1-4
 
--- Vector operations (vec2/vec3/vec4 — dimension matched automatically)
-local sum    = pb.math.vec_add(a, b)      --> new vector
-local diff   = pb.math.vec_sub(a, b)      --> new vector
-local scaled = pb.math.vec_scale(v, 2.0)  --> new vector
-local len    = pb.math.vec_length(v)      --> number
-local norm   = pb.math.vec_normalize(v)   --> new vector
-local d      = pb.math.vec_dot(a, b)      --> number
+-- Matrices of any size: ONE flat list, row-major, with .rows and .cols
+local A = pb.math.mat(2, 3, 1, 2, 3,
+                            4, 5, 6)      --> A[(i-1)*A.cols + j], A:get(i, j)
+local I = pb.math.identity(4)
+local Z = pb.math.mat(3, 3)               --> zeros
+
+-- Operators between matrices, vectors and numbers (also add/sub/mul/div)
+local w = v + v * 2 - 1                   --> element by element / broadcast
+local p = A * pb.math.vec(1, 1, 1)        --> mat * vec (column) = Vec(6, 15)
+local q = pb.math.vec(1, 1) * A           --> vec * mat (row) = Vec(5, 7, 9)
+local C = A * A:transpose()               --> matrix product (2x2)
+
+-- Functions (also methods: v:length(), A:inverse(), ...)
+pb.math.dot(a, b)  pb.math.cross(a, b)  pb.math.length(v)
+pb.math.normalize(v)  pb.math.distance(a, b)
+pb.math.transpose(m)  pb.math.determinant(m)  pb.math.inverse(m) --> Mat | nil, err
+-- shader:set_mat4 is column-major: pass m:transpose()
 
 -- Constants
 pb.math.PI        -- 3.14159...

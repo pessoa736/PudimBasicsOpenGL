@@ -45,7 +45,7 @@
 ---@field text PudimBasicsGl.text Text rendering and font module
 ---@field camera PudimBasicsGl.camera 2D camera module
 ---@field shader PudimBasicsGl.shader Custom shader module
----@field math PudimBasicsGl.math Vector math and utility functions
+---@field math PudimBasicsGl.math Vectors, matrices and utility functions
 ---@field studio PudimBasicsGl.studio Tools for building editors, studios, and exporters
 ---@field ui PudimBasicsGl.ui Immediate-mode GUI module (panels, buttons, sliders, checkboxes, text inputs, layouts)
 ---@field VERSION string Library version, `"MAJOR.MINOR.PATCH"`
@@ -2112,30 +2112,163 @@ function PudimBasicsGl.shader.load(vertex_path, fragment_path) end
 function PudimBasicsGl.shader.unuse() end
 
 --------------------------------------------------------------------------------
--- pb.math: Vector math and utility functions
+-- pb.math: Vectors, matrices and utility functions
 --------------------------------------------------------------------------------
 
----@alias PudimBasicsGl.Vec PudimBasicsGl.Vec2|PudimBasicsGl.Vec3|PudimBasicsGl.Vec4
+---A vector, a plain list of numbers or a table with `x`, `y` (and `z`, `w`).
+---@alias PudimBasicsGl.VecLike PudimBasicsGl.Vec|number[]|{x: number, y: number, z?: number, w?: number}
 
----A 2D vector table.
----@class PudimBasicsGl.Vec2
----@field x number X component
----@field y number Y component
+---A number, a vector or a matrix.
+---@alias PudimBasicsGl.MathValue number|PudimBasicsGl.Vec|PudimBasicsGl.Mat
 
----A 3D vector table.
----@class PudimBasicsGl.Vec3
----@field x number X component
----@field y number Y component
----@field z number Z component
+---A vector of N components: a Lua list `{c1, ..., cN}` with a metatable.
+---`v.x`, `v.y`, `v.z`, `v.w` are components 1 to 4; `#v` is the size.
+---
+---### Example
+---```lua
+---local v = pb.math.vec(1, 2, 3)
+---print(v.x, v[3], #v)          -- 1.0  3.0  3
+---local w = (v + pb.math.vec(1, 1, 1)) * 2
+---print(w)                      -- Vec(4, 6, 8)
+---```
+---@class PudimBasicsGl.Vec
+---@field [integer] number Component i
+---@field x number Component 1
+---@field y number Component 2
+---@field z number Component 3 (nil if the vector has fewer)
+---@field w number Component 4 (nil if the vector has fewer)
+---@operator add(PudimBasicsGl.Vec|number): PudimBasicsGl.Vec
+---@operator sub(PudimBasicsGl.Vec|number): PudimBasicsGl.Vec
+---@operator mul(PudimBasicsGl.Mat): PudimBasicsGl.Vec
+---@operator mul(PudimBasicsGl.Vec|number): PudimBasicsGl.Vec
+---@operator div(PudimBasicsGl.Vec|number): PudimBasicsGl.Vec
+---@operator unm: PudimBasicsGl.Vec
+local Vec = {}
 
----A 4D vector table.
----@class PudimBasicsGl.Vec4
----@field x number X component
----@field y number Y component
----@field z number Z component
----@field w number W component
+---Same as `pb.math.dot(v, other)`.
+---@param other PudimBasicsGl.VecLike Vector of the same size
+---@return number result Dot product
+function Vec:dot(other) end
 
----Vector math and utility functions
+---Same as `pb.math.cross(v, other)`.
+---@param other PudimBasicsGl.VecLike Vector of the same size
+---@return PudimBasicsGl.Vec|number result 3D: a vector; 2D: the z of the 3D product
+function Vec:cross(other) end
+
+---Same as `pb.math.length(v)`.
+---@return number length Vector length
+function Vec:length() end
+
+---Same as `pb.math.normalize(v)`.
+---@return PudimBasicsGl.Vec result Normalized vector
+function Vec:normalize() end
+
+---Same as `pb.math.distance(v, other)`.
+---@param other PudimBasicsGl.VecLike Vector of the same size
+---@return number distance Length of `v - other`
+function Vec:distance(other) end
+
+---Same as `pb.math.lerp(v, other, t)`.
+---@param other PudimBasicsGl.VecLike Target vector
+---@param t number Interpolation factor
+---@return PudimBasicsGl.Vec result Interpolated vector
+function Vec:lerp(other, t) end
+
+---Return every component, in order.
+---
+---### Example
+---```lua
+---shader:set_vec3("uColor", color:unpack())
+---```
+---@return number ... The components
+function Vec:unpack() end
+
+---A matrix of `rows` x `cols`: **one flat Lua list** of `rows * cols` numbers in
+---row-major order (element `(i, j)` is `m[(i - 1) * m.cols + j]`), plus the
+---fields `rows` and `cols`.
+---
+---`shader:set_mat4` expects column-major order: pass `m:transpose()`.
+---
+---### Example
+---```lua
+---local A = pb.math.mat(2, 3, 1, 2, 3,
+---                            4, 5, 6)
+---print(A[4], A:get(2, 1))      -- 4.0  4.0
+---print(A * pb.math.vec(1, 1, 1)) -- Vec(6, 15)
+---```
+---@class PudimBasicsGl.Mat
+---@field [integer] number Element i of the flat list (row-major)
+---@field rows integer Number of rows
+---@field cols integer Number of columns
+---@operator add(PudimBasicsGl.Mat|number): PudimBasicsGl.Mat
+---@operator sub(PudimBasicsGl.Mat|number): PudimBasicsGl.Mat
+---@operator mul(PudimBasicsGl.Vec): PudimBasicsGl.Vec
+---@operator mul(PudimBasicsGl.Mat|number): PudimBasicsGl.Mat
+---@operator div(number): PudimBasicsGl.Mat
+---@operator unm: PudimBasicsGl.Mat
+local Mat = {}
+
+---Element at row `i`, column `j` (1-based).
+---@param i integer Row
+---@param j integer Column
+---@return number value The element
+function Mat:get(i, j) end
+
+---Set the element at row `i`, column `j` (1-based). Returns the matrix itself.
+---@param i integer Row
+---@param j integer Column
+---@param value number New value
+---@return PudimBasicsGl.Mat m The same matrix
+function Mat:set(i, j, value) end
+
+---Row `i` as a new vector of `cols` components.
+---@param i integer Row
+---@return PudimBasicsGl.Vec row The row
+function Mat:row(i) end
+
+---Column `j` as a new vector of `rows` components.
+---@param j integer Column
+---@return PudimBasicsGl.Vec col The column
+function Mat:col(j) end
+
+---Same as `pb.math.transpose(m)`.
+---@return PudimBasicsGl.Mat result `cols` x `rows` matrix
+function Mat:transpose() end
+
+---Same as `pb.math.determinant(m)`.
+---@return number det The determinant
+function Mat:determinant() end
+
+---Same as `pb.math.inverse(m)`.
+---@return PudimBasicsGl.Mat? result The inverse, or `nil` if the matrix is singular
+---@return string? error `"matrix is singular"`
+function Mat:inverse() end
+
+---Return every element of the flat list, in row-major order.
+---@return number ... The elements
+function Mat:unpack() end
+
+---Vectors of any size (`vec`) and matrices of any size (`mat`), with the `+ - * /`
+---operators between matrices, vectors and numbers.
+---
+---- A **vector** is a Lua list `{c1, c2, ..., cN}`; `v.x`, `v.y`, `v.z`, `v.w`
+---  read and write components 1 to 4, and `#v` is its size.
+---- A **matrix** is **one flat list** of `rows * cols` numbers in row-major order
+---  (element `(i, j)` is `m[(i - 1) * m.cols + j]`), with the fields `rows` and `cols`.
+---
+---| Expression | Result |
+---|---|---|
+---| `a + b`, `a - b` | element by element (same size), or every element with a number |
+---| `vec * vec`, `vec / vec` | element by element |
+---| `mat * mat` | matrix product (`a.cols == b.rows`) |
+---| `mat * vec` | the vector as a column: vector of `mat.rows` components |
+---| `vec * mat` | the vector as a row: vector of `mat.cols` components |
+---| `x * n`, `n * x`, `x / n` | every element times / divided by the number |
+---| `-x` | every element negated |
+---| `a == b` | same kind, same size, same elements |
+---
+---The functions `add`, `sub`, `mul` and `div` do the same as the operators and
+---also accept plain lists (`{1, 2}`) and `{x=, y=}` tables as vectors.
 ---@class PudimBasicsGl.math
 PudimBasicsGl.math = {}
 
@@ -2146,16 +2279,19 @@ PudimBasicsGl.math.TAU = 6.2831853071795862
 ---π/2, a quarter turn
 PudimBasicsGl.math.HALF_PI = 1.5707963267948966
 
----**Linear interpolation** between two values.
+---**Linear interpolation** between two values: `a + (b - a) * t`.
+---
+---Works with numbers, vectors and matrices (`a` and `b` of the same size).
 ---
 ---### Example
 ---```lua
 ---local mid = pb.math.lerp(0, 100, 0.5)  -- 50
+---local p = pb.math.lerp(pb.math.vec(0, 0), pb.math.vec(10, 20), 0.5)  -- Vec(5, 10)
 ---```
----@param a number Start value
----@param b number End value
+---@param a PudimBasicsGl.MathValue|PudimBasicsGl.VecLike Start value
+---@param b PudimBasicsGl.MathValue|PudimBasicsGl.VecLike End value
 ---@param t number Interpolation factor (`0.0` = a, `1.0` = b)
----@return number result Interpolated value
+---@return PudimBasicsGl.MathValue result Interpolated value
 function PudimBasicsGl.math.lerp(a, b, t) end
 
 ---**Clamp** a value between `min` and `max`.
@@ -2180,78 +2316,206 @@ function PudimBasicsGl.math.radians(degrees) end
 ---@return number degrees Angle in degrees
 function PudimBasicsGl.math.degrees(radians) end
 
----Create a **2D vector** table `{x, y}`.
+---Create a **vector** of any size: one component per argument, or a copy of a
+---list (`{1, 2, 3}`), of another vector or of a `{x=, y=, z=, w=}` table.
 ---
 ---### Example
 ---```lua
----local pos = pb.math.vec2(100, 200)
----print(pos.x, pos.y)
+---local pos = pb.math.vec(100, 200)       -- 2D
+---local color = pb.math.vec(1, 0.5, 0, 1) -- 4D
+---local big = pb.math.vec({1, 2, 3, 4, 5, 6})
+---print(pos.x, pos.y, #big)
 ---```
----@param x? number X component (default `0`)
----@param y? number Y component (default `0`)
----@return PudimBasicsGl.Vec2 vec The vector table
-function PudimBasicsGl.math.vec2(x, y) end
+---@param ... number The components (at least one)
+---@return PudimBasicsGl.Vec vec The vector
+---@overload fun(list: PudimBasicsGl.VecLike): PudimBasicsGl.Vec
+function PudimBasicsGl.math.vec(...) end
 
----Create a **3D vector** table `{x, y, z}`.
----@param x? number X component (default `0`)
----@param y? number Y component (default `0`)
----@param z? number Z component (default `0`)
----@return PudimBasicsGl.Vec3 vec The vector table
-function PudimBasicsGl.math.vec3(x, y, z) end
-
----Create a **4D vector** table `{x, y, z, w}`.
----@param x? number X component (default `0`)
----@param y? number Y component (default `0`)
----@param z? number Z component (default `0`)
----@param w? number W component (default `0`)
----@return PudimBasicsGl.Vec4 vec The vector table
-function PudimBasicsGl.math.vec4(x, y, z, w) end
-
----**Add** two vectors (works with `Vec2`, `Vec3`, or `Vec4`).
+---Create a **matrix** of `rows` x `cols`. The values come in row-major order,
+---either as numbers after `cols` or as one flat list; without values the matrix
+---is filled with zeros. The matrix is a single flat list, not a list of lists.
 ---
 ---### Example
 ---```lua
----local v = pb.math.vec_add(pb.math.vec2(1, 2), pb.math.vec2(3, 4))
------ v = {x=4, y=6}
+---local A = pb.math.mat(2, 2, 1, 2,
+---                            3, 4)
+---local B = pb.math.mat(2, 3, {1, 2, 3, 4, 5, 6})
+---local Z = pb.math.mat(3, 3)             -- zeros
+---print(A * B)                            -- Mat2x3(9, 12, 15; 19, 26, 33)
 ---```
----@param v1 PudimBasicsGl.Vec First vector
----@param v2 PudimBasicsGl.Vec Second vector
----@return PudimBasicsGl.Vec result Sum vector (same dimension as inputs)
-function PudimBasicsGl.math.vec_add(v1, v2) end
+---@param rows integer Number of rows
+---@param cols integer Number of columns
+---@param ... number `rows * cols` values, row by row (optional: zeros)
+---@return PudimBasicsGl.Mat mat The matrix
+---@overload fun(rows: integer, cols: integer, values: number[]): PudimBasicsGl.Mat
+function PudimBasicsGl.math.mat(rows, cols, ...) end
 
----**Subtract** two vectors (`v1 - v2`).
----@param v1 PudimBasicsGl.Vec First vector
----@param v2 PudimBasicsGl.Vec Second vector
----@return PudimBasicsGl.Vec result Difference vector
-function PudimBasicsGl.math.vec_sub(v1, v2) end
+---Create the **identity matrix** of `n` x `n`.
+---@param n integer Size
+---@return PudimBasicsGl.Mat mat The identity matrix
+function PudimBasicsGl.math.identity(n) end
 
----**Scale** a vector by a scalar factor.
+---**Add** element by element: two vectors (same size), two matrices (same size),
+---or a vector/matrix and a number (added to every element). Same as `a + b`.
 ---
 ---### Example
 ---```lua
----local doubled = pb.math.vec_scale(velocity, 2.0)
+---local v = pb.math.add({1, 2}, {3, 4})  -- Vec(4, 6)
 ---```
----@param v PudimBasicsGl.Vec Vector to scale
----@param scalar number Scale factor
----@return PudimBasicsGl.Vec result Scaled vector
-function PudimBasicsGl.math.vec_scale(v, scalar) end
+---@param a PudimBasicsGl.MathValue|PudimBasicsGl.VecLike First operand
+---@param b PudimBasicsGl.MathValue|PudimBasicsGl.VecLike Second operand
+---@return PudimBasicsGl.MathValue result Sum
+function PudimBasicsGl.math.add(a, b) end
 
----Get the **length** (magnitude) of a vector.
----@param v PudimBasicsGl.Vec Vector
----@return number length Vector length (Euclidean norm)
-function PudimBasicsGl.math.vec_length(v) end
+---**Subtract** element by element, with the same rules as `add`. Same as `a - b`.
+---@param a PudimBasicsGl.MathValue|PudimBasicsGl.VecLike First operand
+---@param b PudimBasicsGl.MathValue|PudimBasicsGl.VecLike Second operand
+---@return PudimBasicsGl.MathValue result Difference
+function PudimBasicsGl.math.sub(a, b) end
+
+---**Multiply**. Same as `a * b`:
+---
+---- matrix x matrix: matrix product (`a.cols == b.rows`)
+---- matrix x vector: the vector is a column; returns a vector of `a.rows` components
+---- vector x matrix: the vector is a row; returns a vector of `b.cols` components
+---- with a number: every element times the number
+---- vector x vector: element by element
+---
+---### Example
+---```lua
+---local R = pb.math.mat(2, 2, 0, -1,
+---                            1,  0)        -- 90° rotation
+---local p = R * pb.math.vec(1, 0)          -- Vec(0, 1)
+---local doubled = pb.math.mul(velocity, 2)
+---```
+---@param a PudimBasicsGl.MathValue|PudimBasicsGl.VecLike First operand
+---@param b PudimBasicsGl.MathValue|PudimBasicsGl.VecLike Second operand
+---@return PudimBasicsGl.MathValue result Product
+function PudimBasicsGl.math.mul(a, b) end
+
+---**Divide** element by element, with the same rules as `add`. Same as `a / b`.
+---To "divide" by a matrix, multiply by its `inverse`.
+---@param a PudimBasicsGl.MathValue|PudimBasicsGl.VecLike First operand
+---@param b PudimBasicsGl.MathValue|PudimBasicsGl.VecLike Second operand
+---@return PudimBasicsGl.MathValue result Quotient
+function PudimBasicsGl.math.div(a, b) end
+
+---Compute the **dot product** of two vectors of the same size.
+---@param a PudimBasicsGl.VecLike First vector
+---@param b PudimBasicsGl.VecLike Second vector
+---@return number result Dot product
+function PudimBasicsGl.math.dot(a, b) end
+
+---**Cross product**. For 3D vectors returns a vector; for 2D vectors returns the
+---`z` of the 3D product (`a.x * b.y - a.y * b.x`), handy to know which side a
+---point is on.
+---@param a PudimBasicsGl.VecLike First vector
+---@param b PudimBasicsGl.VecLike Second vector
+---@return PudimBasicsGl.Vec|number result Cross product
+function PudimBasicsGl.math.cross(a, b) end
+
+---Get the **length** (Euclidean norm) of a vector.
+---@param v PudimBasicsGl.VecLike Vector
+---@return number length Vector length
+function PudimBasicsGl.math.length(v) end
 
 ---**Normalize** a vector (make it unit length).
 ---
 ---Returns a zero vector if the input length is `~0`.
----@param v PudimBasicsGl.Vec Vector to normalize
+---@param v PudimBasicsGl.VecLike Vector to normalize
 ---@return PudimBasicsGl.Vec result Normalized vector
+function PudimBasicsGl.math.normalize(v) end
+
+---**Distance** between two vectors of the same size (`length(a - b)`).
+---@param a PudimBasicsGl.VecLike First point
+---@param b PudimBasicsGl.VecLike Second point
+---@return number distance Distance
+function PudimBasicsGl.math.distance(a, b) end
+
+---**Transpose** a matrix: `rows` x `cols` becomes `cols` x `rows`.
+---@param m PudimBasicsGl.Mat Matrix
+---@return PudimBasicsGl.Mat result Transposed matrix
+function PudimBasicsGl.math.transpose(m) end
+
+---**Determinant** of a square matrix of any size.
+---@param m PudimBasicsGl.Mat Square matrix
+---@return number det The determinant
+function PudimBasicsGl.math.determinant(m) end
+
+---**Inverse** of a square matrix of any size. Returns `nil, "matrix is singular"` when there is none.
+---
+---### Example
+---```lua
+---local inv, err = pb.math.inverse(M)
+---if inv then print(M * inv) end  -- identity
+---```
+---@param m PudimBasicsGl.Mat Square matrix
+---@return PudimBasicsGl.Mat? result The inverse
+---@return string? error Error message if the matrix is singular
+function PudimBasicsGl.math.inverse(m) end
+
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.vec(x, y)`.
+---@deprecated Use `pb.math.vec(x, y)`.
+---@param x? number X component (default `0`)
+---@param y? number Y component (default `0`)
+---@return PudimBasicsGl.Vec result
+function PudimBasicsGl.math.vec2(x, y) end
+
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.vec(x, y, z)`.
+---@deprecated Use `pb.math.vec(x, y, z)`.
+---@param x? number X component (default `0`)
+---@param y? number Y component (default `0`)
+---@param z? number Z component (default `0`)
+---@return PudimBasicsGl.Vec result
+function PudimBasicsGl.math.vec3(x, y, z) end
+
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.vec(x, y, z, w)`.
+---@deprecated Use `pb.math.vec(x, y, z, w)`.
+---@param x? number X component (default `0`)
+---@param y? number Y component (default `0`)
+---@param z? number Z component (default `0`)
+---@param w? number W component (default `0`)
+---@return PudimBasicsGl.Vec result
+function PudimBasicsGl.math.vec4(x, y, z, w) end
+
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `a + b` or `pb.math.add(a, b)`.
+---@deprecated Use `a + b` or `pb.math.add(a, b)`.
+---@param v1 PudimBasicsGl.VecLike First vector
+---@param v2 PudimBasicsGl.VecLike Second vector
+---@return PudimBasicsGl.Vec result
+function PudimBasicsGl.math.vec_add(v1, v2) end
+
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `a - b` or `pb.math.sub(a, b)`.
+---@deprecated Use `a - b` or `pb.math.sub(a, b)`.
+---@param v1 PudimBasicsGl.VecLike First vector
+---@param v2 PudimBasicsGl.VecLike Second vector
+---@return PudimBasicsGl.Vec result
+function PudimBasicsGl.math.vec_sub(v1, v2) end
+
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `v * scalar` or `pb.math.mul(v, scalar)`.
+---@deprecated Use `v * scalar` or `pb.math.mul(v, scalar)`.
+---@param v PudimBasicsGl.VecLike Vector
+---@param scalar number Scale factor
+---@return PudimBasicsGl.Vec result
+function PudimBasicsGl.math.vec_scale(v, scalar) end
+
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.length(v)` or `v:length()`.
+---@deprecated Use `pb.math.length(v)` or `v:length()`.
+---@param v PudimBasicsGl.VecLike Vector
+---@return number result
+function PudimBasicsGl.math.vec_length(v) end
+
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.normalize(v)` or `v:normalize()`.
+---@deprecated Use `pb.math.normalize(v)` or `v:normalize()`.
+---@param v PudimBasicsGl.VecLike Vector
+---@return PudimBasicsGl.Vec result
 function PudimBasicsGl.math.vec_normalize(v) end
 
----Compute the **dot product** of two vectors.
----@param v1 PudimBasicsGl.Vec First vector
----@param v2 PudimBasicsGl.Vec Second vector
----@return number result Dot product
+---Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.dot(a, b)` or `a:dot(b)`.
+---@deprecated Use `pb.math.dot(a, b)` or `a:dot(b)`.
+---@param v1 PudimBasicsGl.VecLike First vector
+---@param v2 PudimBasicsGl.VecLike Second vector
+---@return number result
 function PudimBasicsGl.math.vec_dot(v1, v2) end
 
 --------------------------------------------------------------------------------

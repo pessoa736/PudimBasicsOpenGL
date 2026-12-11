@@ -18,7 +18,7 @@ description as the editor annotations (`library/PudimBasicsGl.lua`). `pb` is
 - [pb.text](#pbtext): Text rendering and font module
 - [pb.camera](#pbcamera): 2D camera module
 - [pb.shader](#pbshader): Custom shader module
-- [pb.math](#pbmath): Vector math and utility functions
+- [pb.math](#pbmath): Vectors, matrices and utility functions
 - [pb.studio](#pbstudio): Tools for building editors, studios, and exporters
 - [pb.ui](#pbui): Immediate-mode GUI module (panels, buttons, sliders, checkboxes, text inputs, layouts)
 
@@ -2644,24 +2644,47 @@ Destroy the shader and free GPU resources
 
 ## pb.math
 
-Vector math and utility functions
+Vectors of any size (`vec`) and matrices of any size (`mat`), with the `+ - * /`
+operators between matrices, vectors and numbers.
+
+- A **vector** is a Lua list `{c1, c2, ..., cN}`; `v.x`, `v.y`, `v.z`, `v.w`
+  read and write components 1 to 4, and `#v` is its size.
+- A **matrix** is **one flat list** of `rows * cols` numbers in row-major order
+  (element `(i, j)` is `m[(i - 1) * m.cols + j]`), with the fields `rows` and `cols`.
+
+| Expression | Result |
+|---|---|
+| `a + b`, `a - b` | element by element (same size), or every element with a number |
+| `vec * vec`, `vec / vec` | element by element |
+| `mat * mat` | matrix product (`a.cols == b.rows`) |
+| `mat * vec` | the vector as a column: vector of `mat.rows` components |
+| `vec * mat` | the vector as a row: vector of `mat.cols` components |
+| `x * n`, `n * x`, `x / n` | every element times / divided by the number |
+| `-x` | every element negated |
+| `a == b` | same kind, same size, same elements |
+
+The functions `add`, `sub`, `mul` and `div` do the same as the operators and
+also accept plain lists (`{1, 2}`) and `{x=, y=}` tables as vectors.
 
 #### `pb.math.lerp(a, b, t)`
 
-**Linear interpolation** between two values.
+**Linear interpolation** between two values: `a + (b - a) * t`.
+
+Works with numbers, vectors and matrices (`a` and `b` of the same size).
 
 | Parameter | Type | Description |
 |---|---|---|
-| `a` | `number` | Start value |
-| `b` | `number` | End value |
+| `a` | `MathValue\|VecLike` | Start value |
+| `b` | `MathValue\|VecLike` | End value |
 | `t` | `number` | Interpolation factor (`0.0` = a, `1.0` = b) |
 
 | Returns | Description |
 |---|---|
-| `number` `result` | Interpolated value |
+| `MathValue` `result` | Interpolated value |
 
 ```lua
 local mid = pb.math.lerp(0, 100, 0.5)  -- 50
+local p = pb.math.lerp(pb.math.vec(0, 0), pb.math.vec(10, 20), 0.5)  -- Vec(5, 10)
 ```
 
 #### `pb.math.clamp(value, min, max)`
@@ -2706,9 +2729,251 @@ Convert **radians** to **degrees**.
 |---|---|
 | `number` `degrees` | Angle in degrees |
 
+#### `pb.math.vec(...)`
+
+Create a **vector** of any size: one component per argument, or a copy of a
+list (`{1, 2, 3}`), of another vector or of a `{x=, y=, z=, w=}` table.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `...` | `number` | The components (at least one) |
+
+| Returns | Description |
+|---|---|
+| `Vec` `vec` | The vector |
+
+Also: `fun(list: PudimBasicsGl.VecLike): PudimBasicsGl.Vec`
+
+```lua
+local pos = pb.math.vec(100, 200)       -- 2D
+local color = pb.math.vec(1, 0.5, 0, 1) -- 4D
+local big = pb.math.vec({1, 2, 3, 4, 5, 6})
+print(pos.x, pos.y, #big)
+```
+
+#### `pb.math.mat(rows, cols, ...)`
+
+Create a **matrix** of `rows` x `cols`. The values come in row-major order,
+either as numbers after `cols` or as one flat list; without values the matrix
+is filled with zeros. The matrix is a single flat list, not a list of lists.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `rows` | `integer` | Number of rows |
+| `cols` | `integer` | Number of columns |
+| `...` | `number` | `rows * cols` values, row by row (optional: zeros) |
+
+| Returns | Description |
+|---|---|
+| `Mat` `mat` | The matrix |
+
+Also: `fun(rows: integer, cols: integer, values: number[]): PudimBasicsGl.Mat`
+
+```lua
+local A = pb.math.mat(2, 2, 1, 2,
+                            3, 4)
+local B = pb.math.mat(2, 3, {1, 2, 3, 4, 5, 6})
+local Z = pb.math.mat(3, 3)             -- zeros
+print(A * B)                            -- Mat2x3(9, 12, 15; 19, 26, 33)
+```
+
+#### `pb.math.identity(n)`
+
+Create the **identity matrix** of `n` x `n`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `n` | `integer` | Size |
+
+| Returns | Description |
+|---|---|
+| `Mat` `mat` | The identity matrix |
+
+#### `pb.math.add(a, b)`
+
+**Add** element by element: two vectors (same size), two matrices (same size),
+or a vector/matrix and a number (added to every element). Same as `a + b`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `a` | `MathValue\|VecLike` | First operand |
+| `b` | `MathValue\|VecLike` | Second operand |
+
+| Returns | Description |
+|---|---|
+| `MathValue` `result` | Sum |
+
+```lua
+local v = pb.math.add({1, 2}, {3, 4})  -- Vec(4, 6)
+```
+
+#### `pb.math.sub(a, b)`
+
+**Subtract** element by element, with the same rules as `add`. Same as `a - b`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `a` | `MathValue\|VecLike` | First operand |
+| `b` | `MathValue\|VecLike` | Second operand |
+
+| Returns | Description |
+|---|---|
+| `MathValue` `result` | Difference |
+
+#### `pb.math.mul(a, b)`
+
+**Multiply**. Same as `a * b`:
+
+- matrix x matrix: matrix product (`a.cols == b.rows`)
+- matrix x vector: the vector is a column; returns a vector of `a.rows` components
+- vector x matrix: the vector is a row; returns a vector of `b.cols` components
+- with a number: every element times the number
+- vector x vector: element by element
+
+| Parameter | Type | Description |
+|---|---|---|
+| `a` | `MathValue\|VecLike` | First operand |
+| `b` | `MathValue\|VecLike` | Second operand |
+
+| Returns | Description |
+|---|---|
+| `MathValue` `result` | Product |
+
+```lua
+local R = pb.math.mat(2, 2, 0, -1,
+                            1,  0)        -- 90° rotation
+local p = R * pb.math.vec(1, 0)          -- Vec(0, 1)
+local doubled = pb.math.mul(velocity, 2)
+```
+
+#### `pb.math.div(a, b)`
+
+**Divide** element by element, with the same rules as `add`. Same as `a / b`.
+To "divide" by a matrix, multiply by its `inverse`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `a` | `MathValue\|VecLike` | First operand |
+| `b` | `MathValue\|VecLike` | Second operand |
+
+| Returns | Description |
+|---|---|
+| `MathValue` `result` | Quotient |
+
+#### `pb.math.dot(a, b)`
+
+Compute the **dot product** of two vectors of the same size.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `a` | `VecLike` | First vector |
+| `b` | `VecLike` | Second vector |
+
+| Returns | Description |
+|---|---|
+| `number` `result` | Dot product |
+
+#### `pb.math.cross(a, b)`
+
+**Cross product**. For 3D vectors returns a vector; for 2D vectors returns the
+`z` of the 3D product (`a.x * b.y - a.y * b.x`), handy to know which side a
+point is on.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `a` | `VecLike` | First vector |
+| `b` | `VecLike` | Second vector |
+
+| Returns | Description |
+|---|---|
+| `Vec\|number` `result` | Cross product |
+
+#### `pb.math.length(v)`
+
+Get the **length** (Euclidean norm) of a vector.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `v` | `VecLike` | Vector |
+
+| Returns | Description |
+|---|---|
+| `number` `length` | Vector length |
+
+#### `pb.math.normalize(v)`
+
+**Normalize** a vector (make it unit length).
+
+Returns a zero vector if the input length is `~0`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `v` | `VecLike` | Vector to normalize |
+
+| Returns | Description |
+|---|---|
+| `Vec` `result` | Normalized vector |
+
+#### `pb.math.distance(a, b)`
+
+**Distance** between two vectors of the same size (`length(a - b)`).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `a` | `VecLike` | First point |
+| `b` | `VecLike` | Second point |
+
+| Returns | Description |
+|---|---|
+| `number` `distance` | Distance |
+
+#### `pb.math.transpose(m)`
+
+**Transpose** a matrix: `rows` x `cols` becomes `cols` x `rows`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `m` | `Mat` | Matrix |
+
+| Returns | Description |
+|---|---|
+| `Mat` `result` | Transposed matrix |
+
+#### `pb.math.determinant(m)`
+
+**Determinant** of a square matrix of any size.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `m` | `Mat` | Square matrix |
+
+| Returns | Description |
+|---|---|
+| `number` `det` | The determinant |
+
+#### `pb.math.inverse(m)`
+
+**Inverse** of a square matrix of any size. Returns `nil, "matrix is singular"` when there is none.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `m` | `Mat` | Square matrix |
+
+| Returns | Description |
+|---|---|
+| `Mat?` `result` | The inverse |
+| `string?` `error` | Error message if the matrix is singular |
+
+```lua
+local inv, err = pb.math.inverse(M)
+if inv then print(M * inv) end  -- identity
+```
+
 #### `pb.math.vec2(x?, y?)`
 
-Create a **2D vector** table `{x, y}`.
+> **Deprecated:** Use `pb.math.vec(x, y)`.
+
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.vec(x, y)`.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -2717,16 +2982,13 @@ Create a **2D vector** table `{x, y}`.
 
 | Returns | Description |
 |---|---|
-| `Vec2` `vec` | The vector table |
-
-```lua
-local pos = pb.math.vec2(100, 200)
-print(pos.x, pos.y)
-```
+| `Vec` `result` |  |
 
 #### `pb.math.vec3(x?, y?, z?)`
 
-Create a **3D vector** table `{x, y, z}`.
+> **Deprecated:** Use `pb.math.vec(x, y, z)`.
+
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.vec(x, y, z)`.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -2736,11 +2998,13 @@ Create a **3D vector** table `{x, y, z}`.
 
 | Returns | Description |
 |---|---|
-| `Vec3` `vec` | The vector table |
+| `Vec` `result` |  |
 
 #### `pb.math.vec4(x?, y?, z?, w?)`
 
-Create a **4D vector** table `{x, y, z, w}`.
+> **Deprecated:** Use `pb.math.vec(x, y, z, w)`.
+
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.vec(x, y, z, w)`.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -2751,94 +3015,95 @@ Create a **4D vector** table `{x, y, z, w}`.
 
 | Returns | Description |
 |---|---|
-| `Vec4` `vec` | The vector table |
+| `Vec` `result` |  |
 
 #### `pb.math.vec_add(v1, v2)`
 
-**Add** two vectors (works with `Vec2`, `Vec3`, or `Vec4`).
+> **Deprecated:** Use `a + b` or `pb.math.add(a, b)`.
+
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `a + b` or `pb.math.add(a, b)`.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `v1` | `Vec` | First vector |
-| `v2` | `Vec` | Second vector |
+| `v1` | `VecLike` | First vector |
+| `v2` | `VecLike` | Second vector |
 
 | Returns | Description |
 |---|---|
-| `Vec` `result` | Sum vector (same dimension as inputs) |
-
-```lua
-local v = pb.math.vec_add(pb.math.vec2(1, 2), pb.math.vec2(3, 4))
--- v = {x=4, y=6}
-```
+| `Vec` `result` |  |
 
 #### `pb.math.vec_sub(v1, v2)`
 
-**Subtract** two vectors (`v1 - v2`).
+> **Deprecated:** Use `a - b` or `pb.math.sub(a, b)`.
+
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `a - b` or `pb.math.sub(a, b)`.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `v1` | `Vec` | First vector |
-| `v2` | `Vec` | Second vector |
+| `v1` | `VecLike` | First vector |
+| `v2` | `VecLike` | Second vector |
 
 | Returns | Description |
 |---|---|
-| `Vec` `result` | Difference vector |
+| `Vec` `result` |  |
 
 #### `pb.math.vec_scale(v, scalar)`
 
-**Scale** a vector by a scalar factor.
+> **Deprecated:** Use `v * scalar` or `pb.math.mul(v, scalar)`.
+
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `v * scalar` or `pb.math.mul(v, scalar)`.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `v` | `Vec` | Vector to scale |
+| `v` | `VecLike` | Vector |
 | `scalar` | `number` | Scale factor |
 
 | Returns | Description |
 |---|---|
-| `Vec` `result` | Scaled vector |
-
-```lua
-local doubled = pb.math.vec_scale(velocity, 2.0)
-```
+| `Vec` `result` |  |
 
 #### `pb.math.vec_length(v)`
 
-Get the **length** (magnitude) of a vector.
+> **Deprecated:** Use `pb.math.length(v)` or `v:length()`.
+
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.length(v)` or `v:length()`.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `v` | `Vec` | Vector |
+| `v` | `VecLike` | Vector |
 
 | Returns | Description |
 |---|---|
-| `number` `length` | Vector length (Euclidean norm) |
+| `number` `result` |  |
 
 #### `pb.math.vec_normalize(v)`
 
-**Normalize** a vector (make it unit length).
+> **Deprecated:** Use `pb.math.normalize(v)` or `v:normalize()`.
 
-Returns a zero vector if the input length is `~0`.
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.normalize(v)` or `v:normalize()`.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `v` | `Vec` | Vector to normalize |
+| `v` | `VecLike` | Vector |
 
 | Returns | Description |
 |---|---|
-| `Vec` `result` | Normalized vector |
+| `Vec` `result` |  |
 
 #### `pb.math.vec_dot(v1, v2)`
 
-Compute the **dot product** of two vectors.
+> **Deprecated:** Use `pb.math.dot(a, b)` or `a:dot(b)`.
+
+Kept for compatibility with 1.3 and earlier; removed in 2.0. Use `pb.math.dot(a, b)` or `a:dot(b)`.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `v1` | `Vec` | First vector |
-| `v2` | `Vec` | Second vector |
+| `v1` | `VecLike` | First vector |
+| `v2` | `VecLike` | Second vector |
 
 | Returns | Description |
 |---|---|
-| `number` `result` | Dot product |
+| `number` `result` |  |
 
 | Name | Value | Description |
 |---|---|---|
@@ -2846,39 +3111,237 @@ Compute the **dot product** of two vectors.
 | `pb.math.TAU` | `6.2831853071795862` | 2π, a full turn in radians |
 | `pb.math.HALF_PI` | `1.5707963267948966` | π/2, a quarter turn |
 
-### Vec2
-
-A 2D vector table.
-
-| Field | Type | Description |
-|---|---|---|
-| `x` | `number` | X component |
-| `y` | `number` | Y component |
-
-### Vec3
-
-A 3D vector table.
-
-| Field | Type | Description |
-|---|---|---|
-| `x` | `number` | X component |
-| `y` | `number` | Y component |
-| `z` | `number` | Z component |
-
-### Vec4
-
-A 4D vector table.
-
-| Field | Type | Description |
-|---|---|---|
-| `x` | `number` | X component |
-| `y` | `number` | Y component |
-| `z` | `number` | Z component |
-| `w` | `number` | W component |
-
 ### Vec
 
-`Vec2|Vec3|Vec4`
+A vector of N components: a Lua list `{c1, ..., cN}` with a metatable.
+`v.x`, `v.y`, `v.z`, `v.w` are components 1 to 4; `#v` is the size.
+
+```lua
+local v = pb.math.vec(1, 2, 3)
+print(v.x, v[3], #v)          -- 1.0  3.0  3
+local w = (v + pb.math.vec(1, 1, 1)) * 2
+print(w)                      -- Vec(4, 6, 8)
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `[integer]` | `number` | Component i |
+| `x` | `number` | Component 1 |
+| `y` | `number` | Component 2 |
+| `z` | `number` | Component 3 (nil if the vector has fewer) |
+| `w` | `number` | Component 4 (nil if the vector has fewer) |
+
+| Operator | Operand | Result |
+|---|---|---|
+| `add` | `Vec\|number` | `Vec` |
+| `sub` | `Vec\|number` | `Vec` |
+| `mul` | `Mat` | `Vec` |
+| `mul` | `Vec\|number` | `Vec` |
+| `div` | `Vec\|number` | `Vec` |
+| `unm` |  | `Vec` |
+
+#### `v:dot(other)`
+
+Same as `pb.math.dot(v, other)`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `other` | `VecLike` | Vector of the same size |
+
+| Returns | Description |
+|---|---|
+| `number` `result` | Dot product |
+
+#### `v:cross(other)`
+
+Same as `pb.math.cross(v, other)`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `other` | `VecLike` | Vector of the same size |
+
+| Returns | Description |
+|---|---|
+| `Vec\|number` `result` | 3D: a vector; 2D: the z of the 3D product |
+
+#### `v:length()`
+
+Same as `pb.math.length(v)`.
+
+| Returns | Description |
+|---|---|
+| `number` `length` | Vector length |
+
+#### `v:normalize()`
+
+Same as `pb.math.normalize(v)`.
+
+| Returns | Description |
+|---|---|
+| `Vec` `result` | Normalized vector |
+
+#### `v:distance(other)`
+
+Same as `pb.math.distance(v, other)`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `other` | `VecLike` | Vector of the same size |
+
+| Returns | Description |
+|---|---|
+| `number` `distance` | Length of `v - other` |
+
+#### `v:lerp(other, t)`
+
+Same as `pb.math.lerp(v, other, t)`.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `other` | `VecLike` | Target vector |
+| `t` | `number` | Interpolation factor |
+
+| Returns | Description |
+|---|---|
+| `Vec` `result` | Interpolated vector |
+
+#### `v:unpack()`
+
+Return every component, in order.
+
+| Returns | Description |
+|---|---|
+| `number` `...` | The components |
+
+```lua
+shader:set_vec3("uColor", color:unpack())
+```
+
+### Mat
+
+A matrix of `rows` x `cols`: **one flat Lua list** of `rows * cols` numbers in
+row-major order (element `(i, j)` is `m[(i - 1) * m.cols + j]`), plus the
+fields `rows` and `cols`.
+
+`shader:set_mat4` expects column-major order: pass `m:transpose()`.
+
+```lua
+local A = pb.math.mat(2, 3, 1, 2, 3,
+                            4, 5, 6)
+print(A[4], A:get(2, 1))      -- 4.0  4.0
+print(A * pb.math.vec(1, 1, 1)) -- Vec(6, 15)
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `[integer]` | `number` | Element i of the flat list (row-major) |
+| `rows` | `integer` | Number of rows |
+| `cols` | `integer` | Number of columns |
+
+| Operator | Operand | Result |
+|---|---|---|
+| `add` | `Mat\|number` | `Mat` |
+| `sub` | `Mat\|number` | `Mat` |
+| `mul` | `Vec` | `Vec` |
+| `mul` | `Mat\|number` | `Mat` |
+| `div` | `number` | `Mat` |
+| `unm` |  | `Mat` |
+
+#### `m:get(i, j)`
+
+Element at row `i`, column `j` (1-based).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `i` | `integer` | Row |
+| `j` | `integer` | Column |
+
+| Returns | Description |
+|---|---|
+| `number` `value` | The element |
+
+#### `m:set(i, j, value)`
+
+Set the element at row `i`, column `j` (1-based). Returns the matrix itself.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `i` | `integer` | Row |
+| `j` | `integer` | Column |
+| `value` | `number` | New value |
+
+| Returns | Description |
+|---|---|
+| `Mat` `m` | The same matrix |
+
+#### `m:row(i)`
+
+Row `i` as a new vector of `cols` components.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `i` | `integer` | Row |
+
+| Returns | Description |
+|---|---|
+| `Vec` `row` | The row |
+
+#### `m:col(j)`
+
+Column `j` as a new vector of `rows` components.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `j` | `integer` | Column |
+
+| Returns | Description |
+|---|---|
+| `Vec` `col` | The column |
+
+#### `m:transpose()`
+
+Same as `pb.math.transpose(m)`.
+
+| Returns | Description |
+|---|---|
+| `Mat` `result` | `cols` x `rows` matrix |
+
+#### `m:determinant()`
+
+Same as `pb.math.determinant(m)`.
+
+| Returns | Description |
+|---|---|
+| `number` `det` | The determinant |
+
+#### `m:inverse()`
+
+Same as `pb.math.inverse(m)`.
+
+| Returns | Description |
+|---|---|
+| `Mat?` `result` | The inverse, or `nil` if the matrix is singular |
+| `string?` `error` | `"matrix is singular"` |
+
+#### `m:unpack()`
+
+Return every element of the flat list, in row-major order.
+
+| Returns | Description |
+|---|---|
+| `number` `...` | The elements |
+
+### VecLike
+
+A vector, a plain list of numbers or a table with `x`, `y` (and `z`, `w`).
+
+`Vec|number[]|{x: number, y: number, z?: number, w?: number}`
+
+### MathValue
+
+A number, a vector or a matrix.
+
+`number|Vec|Mat`
 
 ## pb.studio
 
